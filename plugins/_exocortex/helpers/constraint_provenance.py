@@ -101,6 +101,8 @@ def _probe_write_size(agent=None) -> dict | None:
             sys.path.insert(0, _HELPERS)
         import write_threshold as wt
         conf, src = wt.resolve(agent)
+        if not conf.get("enforce", False):
+            return None  # gate retired → constraint gone → stale
         return {"kind": "write_size",
                 "base_limit": int(conf.get("base_limit", 0)),
                 "source": src}

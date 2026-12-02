@@ -124,7 +124,13 @@ ERROR_CLASSES = [
     },
     {
         "class": "import_error",
-        "description": "Python module not found — missing package or wrong import path",
+        # Corrected 2026-12-02 (Opus's ruling; Kestrel/studies/2026-12-02-recurring-failures-shape.md). The old text
+        # ("install with /opt/venv-a0/bin/pip, restart Agent Zero") was wrong for most of the 64 stored import errors:
+        # the shell runs /opt/venv, the packages were already in /opt/venv-a0, and several names were MCP servers or
+        # Agent Zero internals. That text also became the failure lesson code-execution-tool-import-error.
+        # _32_import_diagnostic now appends where the module actually exists.
+        "description": "Python module not found — usually the wrong Python environment or a name that is not an "
+                       "importable module; rarely a genuinely missing package",
         "signals": [
             r"ModuleNotFoundError: No module named",
             r"ImportError: cannot import name",
@@ -134,24 +140,23 @@ ERROR_CLASSES = [
             r"(?i)successfully installed",
         ],
         "causal_chain": (
-            "A required Python package is not installed in the active virtual environment. "
-            "The correct pip binary is /opt/venv-a0/bin/pip — bare 'pip' may install into "
-            "a different environment and have no effect. "
-            "CRITICAL: even after a successful pip install, the module will NOT be available "
-            "in the current Python process. Agent Zero must be restarted for new packages "
-            "to load. Do not loop attempting imports after installing."
+            "The Python that ran this command could not import the module. This container has two Python "
+            "environments: the terminal and python runtimes run in a shell that activates /opt/venv, while "
+            "Agent Zero's own packages are installed in /opt/venv-a0. A module installed in one is not visible "
+            "from the other. Some names are not importable modules at all: MCP servers are called as tools, and "
+            "Agent Zero internals import only with /a0 on sys.path. Check which interpreter ran before concluding "
+            "that a package is missing."
         ),
         "suggested_actions": [
-            "Install the missing package: /opt/venv-a0/bin/pip install <package-name>",
-            "Verify installation: /opt/venv-a0/bin/pip show <package-name>",
-            "After installing, report to the operator that a container restart is required",
-            "Do NOT attempt to use the new package in the same session without restarting",
+            "If a [DIAGNOSTIC] line follows the output, read it: it states where this module actually exists",
+            "If the module exists in /opt/venv-a0, run the code with /opt/venv-a0/bin/python3",
+            "If the name is an MCP server, call it as a tool instead of importing it",
+            "If it exists in no environment, report that to the operator instead of installing it",
         ],
         "anti_actions": [
-            "Do NOT use bare 'pip install' — always use /opt/venv-a0/bin/pip",
-            "Do NOT loop trying the import again after installing — it will fail until restart",
-            "Do NOT attempt more than one install per missing package",
-            "Do NOT try to importlib.reload() or sys.modules tricks — restart is the only fix",
+            "Do NOT install a package that is already installed in another environment",
+            "Do NOT install an unknown name from PyPI: an unfamiliar name may be a typosquat",
+            "Do NOT retry the same import with the same interpreter: it fails the same way",
         ],
         "confidence": 0.97,
     },
