@@ -27,13 +27,66 @@ Actions:
                                         finished / was never here -> safe to fire).
   reset  {context_id}                -> kill the context's task (hung-cycle
                                         backstop). {found, reset}.
+
+Queue detector (2026-12-02, Opus/design-notes/2026-12-02-build-saturation-fix.md):
+  `fire` writes the queue detector's finding ([QUEUE] or [ANALYZE]) into a BUILD
+  activation message before the cycle starts, so the model never judges whether
+  the wiki is "saturated". helpers/queue_detector.py is loaded by path on every
+  fire, so an edit to it applies without a restart. Fails open: any error leaves
+  the message unchanged and prints [QUEUE-DETECT] error; the BUILD prompt calls a
+  missing injection a system error. Once the context exists, the offer (stamped
+  with its context id) and any newly skipped source are appended to
+  state/queue_offers.jsonl; an offer counts toward the skip only after
+  idle_watch's ledger shows that cycle completed. A failure there keeps the
+  injection.
 """
 
+import asyncio
+import importlib.util
+import os
 from datetime import datetime, timezone
 
 from agent import AgentContext, AgentContextType, UserMessage
 from helpers.api import ApiHandler, Request, Response
 from initialize import initialize_agent
+
+QUEUE_DETECTOR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "helpers",
+                              "queue_detector.py")
+
+
+def _load_queue_detector():
+    spec = importlib.util.spec_from_file_location("exo_queue_detector", QUEUE_DETECTOR)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+async def queue_inject(message: str):
+    """(message, finding, detector): the BUILD activation message with the queue finding written in; any other
+    message unchanged with finding None. Fails open."""
+    try:
+        qd = _load_queue_detector()
+        if not qd.is_build_activation(message):
+            return message, None, None
+        finding = await asyncio.to_thread(qd.find)        # reads ~500 wiki pages: off the event loop
+        out = qd.inject(message, qd.render(finding))
+    except Exception as e:
+        print(f"[QUEUE-DETECT] error ({type(e).__name__}: {e}); BUILD message unchanged", flush=True)
+        return message, None, None
+    for stem, source, offers in finding.get("newly_skipped", []):
+        print(f"[QUEUE-DETECT] skip source={source} offers={offers} (no page cites it)", flush=True)
+    print(f"[QUEUE-DETECT] BUILD {qd.summary(finding)}", flush=True)
+    return out, finding, qd
+
+
+async def queue_record(qd, finding, context_id: str) -> None:
+    """Append the offer (stamped with the cycle's context id; it counts only once the ledger shows that cycle
+    completed) and any new skips. A failure here keeps the injection."""
+    try:
+        await asyncio.to_thread(qd.record, finding, qd.OFFERS, context_id)
+    except Exception as e:
+        print(f"[QUEUE-DETECT] record error ({type(e).__name__}: {e}); injection kept, offer not recorded",
+              flush=True)
 
 
 class IdleCycle(ApiHandler):
@@ -62,6 +115,7 @@ class IdleCycle(ApiHandler):
             message = input.get("message", "")
             if not message:
                 return {"error": "message required"}
+            message, queue_finding, queue_detector = await queue_inject(message)
             # Mirror /api/api_message context creation — but DO NOT await the task.
             config = initialize_agent()
             context = AgentContext(config=config, type=AgentContextType.USER)
@@ -83,6 +137,8 @@ class IdleCycle(ApiHandler):
             })
             context.last_message = datetime.now(timezone.utc)
             context.communicate(UserMessage(message=message))  # starts DeferredTask; returns now
+            if queue_finding is not None:
+                await queue_record(queue_detector, queue_finding, context.id)
             return {"context_id": context.id, "running": context.is_running()}
 
         elif action == "status":

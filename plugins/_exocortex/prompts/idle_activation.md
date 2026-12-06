@@ -49,11 +49,19 @@ A BUILD cycle whose activity line carries no `q=` did not do step 1.
 If the exocortex_memory tool is not in your tool list, has no schema shown, or a call returns "Tool exocortex_memory not found": do NOT retry and do not guess other names or argument shapes. Write `q=unavailable n=0` in your --activity line and continue with the next step. The tool being down is a fact to record, not a task to solve; a cycle that spends its turns retrying a dead tool makes no progress and is reaped.
 
 Step 2 — Read the queue:
-Read /a0/usr/workdir/workspace/self-improvement/threads_candidates.jsonl if it exists. Each line is a
-question raised by a SYNTHESIZE cycle (`question`, `builds_on`, `source`). If any line's question is
-not yet answered by a wiki page, that question is your page for this cycle: create or deepen the page
-that answers it, and cite the `source` synthesis and its `builds_on` paths in the page.
-Otherwise read /a0/usr/workdir/workspace/wiki/index.md for the current task queue.
+The questions in /a0/usr/workdir/workspace/self-improvement/threads_candidates.jsonl were raised by
+SYNTHESIZE cycles (`question`, `builds_on`, `source`). When the [QUEUE] finding names one, create or
+deepen the page that answers it, and cite the `source` synthesis and its `builds_on` paths in the page.
+
+The queue detector has already checked for unanswered questions and DRAFT
+pages. Its finding is injected above as [QUEUE] or [ANALYZE]. Work on
+exactly what it says.
+
+Do not judge whether the wiki is "saturated" or "over-built." The queue
+detector makes that determination mechanically. If you see no [QUEUE] or
+[ANALYZE] injection, that is a system error — report it and close the
+cycle.
+
 Read the last 5 entries in /a0/usr/workdir/workspace/self-improvement/journal.jsonl.
 Note only: cycle_type, pages_deepened, skills_captured, status.
 Skip the activity field — it is the prior cycle's prose summary, not evidence for this cycle.
@@ -62,12 +70,10 @@ If the previous cycle was EXPLORE: read the most recent file in
 /a0/usr/workdir/workspace/field-reports/ and promote it to a wiki DRAFT page first.
 
 Your priorities (wiki deepening):
-1. Pick the highest-priority DRAFT page from wiki/index.md (look for pages marked **DRAFT**), unless
-   step 2 gave you a candidate question, which comes first.
-2. If NO DRAFT pages exist: create one. Read /a0/usr/Exocortex/interests.md, pick the topic
-   least recently explored (check journal for prior coverage), create a stub at
-   /a0/usr/workdir/workspace/wiki/research/{topic-slug}.md with Status: DRAFT, then deepen it.
-   Add the new page to wiki/index.md under "Research" before beginning.
+1. Your page is the one the [QUEUE] finding names: the page that answers the named question, or the
+   named DRAFT page. An [ANALYZE] finding names no page: do the cross-cutting analysis it describes.
+2. Apart from the EXPLORE promotion above, do not pick a different page or start a new topic in this
+   cycle. The queue detector chooses the work.
 3. Deepen the page — GROUND IT IN THE SHARED CORPUS FIRST, before reaching for the web:
    - Call **search_memory** again with the page's title — the shared Exocortex corpus: every agent's wiki pages, specs, prior field reports, saved memories, and your conversations with Jake. Pull what the team already knows about this topic.
    - Call **search_library** (the exocortex_memory tool) — the technical reference library (security, ML, systems, networking) — for grounded, citable source material.
