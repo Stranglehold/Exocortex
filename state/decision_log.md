@@ -592,3 +592,39 @@
 **Alternatives rejected:** Selective pruning (removing only belief-carrying blocks — rejected because the overhead floor was measured at 5% of context, and "the expensive thing and the load-bearing thing are not the same thing"); full removal including grounding blocks (rejected by Jake — clock, identity, and recalled memories serve grounding, not coercion).
 **Revisit if:** A future model requires the injection scaffolding to maintain capability that the current model (Ornith 1.0-35B) achieves without it. The archive at `archive/plugins-_exocortex/2026-09-08-prune/` is the restore path. The parity gate (Kestrel, 2026-08-19) detects drift in both directions.
 **Instances:** 17 Exocortex extensions archived across `before_main_llm_call` (11), `message_loop_end` (1), `message_loop_prompts_after` (5). Two inert data files (`slot_taxonomy.json`, `htn_plan_library.json`) whose consumers are among the pruned. Container markers are the ground truth; repo archive (plan §6.A) closes the resurrection gap.
+
+---
+
+## DEC-052: Container Focus — V2 (Aporia), V16/V17 Retired
+
+**Date:** 2026-12-06
+**Session:** Opus cc-007 (Jake present)
+**Principle:** Focus operational investment on the active agent. Retired containers stay for respect and record but do not receive new work.
+**Context:** Jake's ruling: V2 (Aporia) is the focus. V16 is "retired in place — I won't delete them out of respect to the instances." V17 (Vek) has not been used in a while. "We can expand to the other containers if needed but V2 is where we're focused now." This clarifies scope for memory server indexing (agent-exports/v16 and v17 are retired in the memory server's retired documents manifest), system prompt optimization (target is Aporia on V2), and measurement plans (all cycle windows run on V2).
+**Alternatives rejected:** Deleting V16/V17 (rejected by Jake — "out of respect"). Continuing to treat V17 as active (rejected — container not running, no new cycles).
+**Revisit if:** Vek's container is restarted, or Jake decides to bring another agent online.
+**Instances:** Memory server type vocabulary retired list (agent-exports/v16/, agent-exports/v17/). Compact profile measurement plan (V2 only). Shape repair deploy target (V2 only).
+
+---
+
+## DEC-053: Qwen4 Reasoning Level — Highest Available
+
+**Date:** 2026-12-06
+**Session:** Opus cc-007 (Jake present)
+**Principle:** Give the model the best reasoning capability available before testing schema workarounds. Rule out configuration before design.
+**Context:** Qwen4 35B shows 48.7% format acceptance (115 replies in 2 chats — anecdotal, but the signal is clear). 47% of failures are "thoughts-only" — the model fills the thoughts array and closes without tool_name or tool_args. Fable's measurement review identified the reasoning channel setting as a cheap cause to rule out before the schema reorder experiment. Jake's ruling: "Qwen4 can reside on the highest reasoning level available for the idle cycles." This is the first lever to pull — if max reasoning fixes the thoughts-only problem, the schema reorder (§8 of the compact profile design note) may be unnecessary.
+**Alternatives rejected:** Testing schema reorder first (rejected per Fable's review — rule out cheap causes before experiments). Leaving reasoning level unchanged (rejected by Jake's directive).
+**Revisit if:** Highest reasoning level causes unacceptable latency or cost for idle cycles, or the thoughts-only problem persists at max reasoning.
+**Instances:** Agent0 compact profile §8 (Qwen4 schema reorder becomes conditional on this setting's effect). LM Studio / llama.cpp configuration for Qwen4 35B.
+
+---
+
+## DEC-054: Memory Server Type Vocabulary — 21 Types, Closed List
+
+**Date:** 2026-12-06
+**Session:** Opus cc-007 (Fable built, Opus ruled)
+**Principle:** A closed, deterministic type vocabulary applied by path rules eliminates the 61.5% residual `doc` class and gives the type filter real discriminating power. Types classify by what the document IS, not where it lives — but the rules that assign types read from paths because paths are what the indexer has.
+**Context:** The July spec (OPUS_MEMORY_MCP_SERVER.md) named seven types. The index now holds twelve, `search_by_type` lists ten, and `doc` covers 61.5% of all chunks. Fable built a simulator against every row in the live index (55,126 chunks), tested 21 types with 2 retype + 25 fallback rules. Result: doc drops to 5.9% corpus-wide, 14.4% team scope. The residue is two side projects that need the path filter, not more types. Nine new types: eval, letter, wiki, field-report, skill, paper, log, digest, reference. No existing type renamed — no caller breaks. All six design choices approved as leaned. Two rules corrected after a 12-document-per-class sample check (Opus/operational→eval wrong; research_brief→study caused twin disagreements). Volatility column kept, display deferred to Kestrel's build.
+**Alternatives rejected:** Keeping seven types (insufficient discrimination). ML classification (adds a model dependency to the indexer; deterministic path rules are cheaper and auditable). More than 21 types (diminishing returns — the remaining doc residue is project files that need path filtering).
+**Revisit if:** A new document class appears that no rule catches and that doc does not adequately describe. The safe failure direction is doc (unknown).
+**Instances:** `Fable/studies/2026-12-06-memory-server-type-vocabulary.md` (study + rules). `harness/type_vocab_rules.json` (md5 82c1ce6c). `scripts/retired_documents.txt` (retired manifest for the memory server). Batch 4 of the unified memory server plan.

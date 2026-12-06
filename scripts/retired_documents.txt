@@ -1,0 +1,21 @@
+# RETIRED DOCUMENTS — paths whose indexed chunks are marked "historical since <date>".
+#
+# Read by the memory server indexer. One entry per line:
+#   <path prefix> | <since date> | <who retired it> | <one-line reason>
+#
+# A chunk under a listed prefix gets "historical since <date> (<who>)" beside its status
+# line. It is NOT filtered, NOT demoted, NOT deleted. Removing a line un-retires.
+#
+# Modelled on scripts/retired_manifest.txt (plugin parity gate), but this is a separate
+# instrument for the memory server's document index — not for code deployment.
+#
+# Shape approved: Opus, 2026-12-06 (DEC-054, type vocabulary design).
+# V16/V17 entries: Jake, 2026-12-06 (DEC-052, container focus).
+# First four entries: Opus, 2026-12-06.
+
+archive/                              | 2026-12-06 | Opus | historical by name and content
+D:/Vibecode/Opus/archive/             | 2026-12-06 | Opus | historical by name and content
+docs/README-2026-08-history.md        | 2026-12-06 | Opus | history in its own name
+buildplans/fable_residency_2026-06/   | 2026-12-06 | Opus | residency complete; plans superseded by the work
+agent-exports/v16/                    | 2026-12-06 | Jake | retired in place; focus is V2 (Aporia)
+agent-exports/v17/                    | 2026-12-06 | Jake | not in active use; Vek container down; focus is V2
