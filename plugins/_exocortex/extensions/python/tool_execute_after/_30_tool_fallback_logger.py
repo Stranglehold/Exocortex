@@ -24,16 +24,79 @@ SUCCESS_INDICATORS = [
     r"(?i)stored in directory:",
 ]
 
-ERROR_PATTERNS = [
-    (r"(?i)timeout|timed?\s*out|deadline exceeded|connection.*reset", "timeout"),
-    (r"(?i)not found|no such file|does not exist|404|command not found|unknown tool", "not_found"),
-    (r"(?i)permission denied|access denied|forbidden|403|unauthorized|401", "permission"),
-    (r"(?i)syntax error|invalid argument|unexpected token|parse error|malformed|missing required", "syntax"),
-    (r"(?i)connection refused|network unreachable|DNS|ECONNREFUSED|could not resolve", "network"),
-    (r"(?i)out of memory|disk full|no space left|quota exceeded|resource exhausted", "resource"),
-    (r"(?i)no module named|import error|ModuleNotFoundError|package.*not installed", "dependency"),
-    (r"(?i)^ERROR:|^error:|Traceback \(most recent|raise \w+Error|FATAL|CRITICAL", "execution"),
+# ── What counts as a FAILED tool call (rewritten 2026-12-06, Kestrel; Fable's review 8de43ddf) ─────────────────
+# The old rule scanned EVERY tool's result text for bare words and numbers (timeout, critical, fatal, DNS, forbidden,
+# unauthorized, not found, 401, 403, 404). A search hit on "Critical Infrastructure", an arXiv id 1401.x or a statute
+# section 403 was recorded as a failure, and five of those gave her "Multiple consecutive failures without success"
+# with nothing failing (#991: 14 of 23 results recorded, 7 warnings; all stored chats: 72 of 197, 37%). STRESS_TEST_001
+# measured ~80% false positives in February and named the cause, "no exit-code awareness"; the scan itself was never
+# fixed. Now:
+#   1. ANY tool fails when the tool says so in its own first words, anchored at the start of the reply. Every shape
+#      below was read off stored results (studies/2026-12-06-fallback-classifier, mcp_shapes.py): A0's MCP wrapper
+#      "ERROR: <exception>", FastMCP "Error executing tool ...", text_editor "error patching/reading <path>" and
+#      "unknown method '...'", document_query and parallel "Error: ...", deep_wiki "Error processing/fetching ...",
+#      pydantic "N validation error(s) for call[...]", jsonschema "Input validation error: ...", A0's
+#      'Tool "x" does not exist' / "Tool x not found.", and parallel's own {"status":"error"} (every job failed).
+#   2. Only TERMINAL output is read for evidence inside the text (code_execution_tool, input), and only by
+#      line-anchored forms that a real failure prints; no bare words, no bare numbers anywhere.
+#   3. Nothing else is classified by content: a search hit, a file read or a memory is data, whatever words it holds.
+#      parallel's children run in their own contexts (helpers/parallel_tools.py); scanning their combined text here
+#      charged one child's "critical" to the parent (#991, the warning at log entry 25).
+#   4. `response` is the agent's own speech and is never a failed tool call.
+TERMINAL_TOOLS = {"code_execution_tool", "input"}
+TOOL_LAYER_ERRORS = [
+    (re.compile(r"\A(?:ERROR|Error|error)(?::| (?:executing|patching|reading|writing|processing|fetching|loading"
+                r"|saving|deleting|running|calling|parsing)\b)"), "tool_error"),
+    (re.compile(r"\A\d+ validation errors? for call\["), "tool_error"),
+    (re.compile(r"\AInput validation error: "), "tool_error"),
+    (re.compile(r"\ATool \"[^\"\n]*\" does not exist\b"), "tool_error"),
+    (re.compile(r"\ATool \S+ not found\."), "tool_error"),
+    (re.compile(r"\Aunknown method '"), "tool_error"),
+    (re.compile(r"\A\{\"status\":\"error\""), "tool_error"),
+    (re.compile(r"\A[A-Z][A-Z0-9_]+ [a-z_]+ error: "), "tool_error"),  # e.g. "SWARMFISH predict error: ..."
 ]
+# A terminal line may carry the shell prompt before the error: "(venv) root@host:/a0# bash: syntax error ...".
+_LINE = r"(?m)(?:^|[#$] )"
+TERMINAL_ERRORS = [
+    (re.compile(_LINE + r"Traceback \(most recent call last\):"), "execution"),
+    (re.compile(r"(?m)^[A-Z]\w*(?:Error|Exception)[ \t]+Traceback \(most recent call last\)"), "execution"),  # IPython
+    (re.compile(_LINE + r"(?:ModuleNotFoundError|ImportError): "), "dependency"),
+    (re.compile(r"(?m)^[^\n]*python[\d.]*: No module named "), "dependency"),
+    (re.compile(_LINE + r"[\w./-]*sh: (?:line \d+: )?syntax error"), "syntax"),
+    (re.compile(r"(?m)^[^\n]*: command not found[ \t]*$"), "not_found"),
+    (re.compile(r"(?m)^[^\n]*: (?:\[Errno 2\] )?No such file or directory[ \t]*$"), "not_found"),
+    (re.compile(r"(?m)^[^\n]*: Permission denied[ \t]*$"), "permission"),
+    (re.compile(_LINE + r"\[Errno \d+\] "), "execution"),  # a bare OSError string at line start
+    (re.compile(_LINE + r"curl: \(\d+\) "), "network"),
+    (re.compile(_LINE + r"(?:[A-Z]\w*Error|[A-Z]\w*Exception): "), "execution"),
+    (re.compile(_LINE + r"(?:fatal|error): "), "execution"),
+    (re.compile(_LINE + r"E: "), "execution"),
+    (re.compile(_LINE + r"npm ERR! "), "execution"),
+]
+_SUCCESS_RX = [re.compile(p) for p in SUCCESS_INDICATORS]
+
+
+def is_terminal(tool_name: str) -> bool:
+    """A0 passes the raw name, which can carry a method ("text_editor:read"); the tool is the part before ':'."""
+    return str(tool_name or "").split(":", 1)[0] in TERMINAL_TOOLS
+
+
+def classify(message: str, tool_name: str = "") -> str | None:
+    """The failure class of one tool result, or None. Pure: the replay instrument calls exactly this."""
+    if not message or tool_name == "response":
+        return None
+    for rx, kind in TOOL_LAYER_ERRORS:
+        if rx.search(message):
+            return kind
+    if not is_terminal(tool_name):
+        return None
+    for rx in _SUCCESS_RX:
+        if rx.search(message):
+            return None
+    for rx, kind in TERMINAL_ERRORS:
+        if rx.search(message):
+            return kind
+    return None
 
 
 class ToolFallbackLogger(Extension):
@@ -54,11 +117,12 @@ class ToolFallbackLogger(Extension):
                 return
 
             # Check if error comprehension already diagnosed this
+            # Error comprehension's diagnosis is terminal-output reasoning; it is trusted for terminal tools only.
             diagnosis = self.agent.get_data("_error_diagnosis")
-            if diagnosis and diagnosis.get("error_class"):
+            if diagnosis and diagnosis.get("error_class") and is_terminal(tool_name):
                 error_type = diagnosis["error_class"]
             else:
-                error_type = self._classify_response(response.message)
+                error_type = classify(response.message, tool_name)
 
             failures = self.agent.get_data(FAILURES_KEY) or {}
             if "history" not in failures:
@@ -138,16 +202,5 @@ class ToolFallbackLogger(Extension):
         except Exception:
             pass
 
-    def _classify_response(self, message: str) -> str | None:
-        if not message:
-            return None
-
-        for pattern in SUCCESS_INDICATORS:
-            if re.search(pattern, message):
-                return None
-
-        for pattern, error_type in ERROR_PATTERNS:
-            if re.search(pattern, message):
-                return error_type
-
-        return None
+    def _classify_response(self, message: str, tool_name: str = "") -> str | None:
+        return classify(message, tool_name)

@@ -1,3 +1,13 @@
+prior_art:
+  type: wiki_search
+  query: "tool fallback logger false positive failure classification critical 404 timeout STRESS_TEST_001"
+  results_count: 116 (top 5 read as pointers)
+  top_hit: D:\Vibecode\Fable\studies\2026-12-06-spurious-failure-warnings-review.md §"2. What happened in the cycles Jake saw"
+           (search_memory, client=kestrel, scope team, 2026-12-06; trace bb7b3ffb) — receipt for the 2026-12-06 revision
+  also:
+    - eval/STRESS_TEST_001_OPENPLANTER.md §4.1 "Fallback System — False Positive Rate"
+    - Kestrel/studies/2026-12-06-fallback-classifier/README.md (the revision's evidence)
+
 # Tool Fallback Chain — Build Spec for Claude Code
 
 Read ARCHITECTURE_BRIEF.md first. This is Priority 2 in the cognitive architecture roadmap.
@@ -37,8 +47,8 @@ Use numeric prefix `_30_` for our extensions to run after existing ones.
 ```
 Tool executes → tool_execute_after fires
   → _30_tool_fallback_logger.py:
-    1. Classify response as success/failure using error patterns
-    2. If failure: identify error type (timeout, not_found, permission, syntax, etc.)
+    1. Classify response as success/failure (rule revised 2026-12-06, see "Classification rule" below)
+    2. If failure: identify error type (tool_error, timeout, not_found, permission, syntax, etc.)
     3. Store failure record in agent.data["_tool_failures"]
     4. Increment consecutive failure count per tool
 
@@ -51,6 +61,33 @@ Next iteration → model decides to call a tool → tool_execute_before fires
     3. If total failures across all tools >= global threshold:
        - Inject "step back and reassess" guidance
 ```
+
+### Classification rule (revised 2026-12-06; supersedes ERROR_PATTERNS below)
+
+The original rule scanned EVERY tool's result for bare words and numbers (critical, fatal, timeout, DNS, forbidden,
+unauthorized, not found, 401, 403, 404). A search hit on "Critical Infrastructure", an arXiv id 1401.x or a statute
+section 403 was recorded as a failure. STRESS_TEST_001 §4.1 measured ~80% false positives in February. Over all 1,711
+stored chats on 2026-12-06, 31% of results were recorded as failures and 1,302 "[Fallback]" warnings were logged.
+The same false record drove `_50`'s domain override (249 logged) and its Tier 4 anti-pattern capture (347).
+
+The rule now, in `classify(message, tool_name)`:
+
+1. **Any tool** fails when it says so in its own first words, `\A`-anchored. Shapes read off stored results:
+   `ERROR: `, `Error executing tool`, `error patching|reading …`, `unknown method '`, `Error: …`,
+   `Error processing|fetching`, `N validation error(s) for call[`, `Input validation error:`,
+   `Tool "x" does not exist`, `Tool x not found.`, `{"status":"error"` (parallel), `TOOLNAME verb error:`.
+2. **Terminal tools only** (`code_execution_tool`, `input`, compared by base name before `:`) are read for evidence
+   inside the text, by line-anchored forms (a shell prompt may precede them): Traceback (plain and IPython),
+   ModuleNotFoundError/ImportError, `python: No module named`, shell `syntax error`, `: command not found`,
+   `: No such file or directory`, `: Permission denied`, bare `[Errno N]`, `curl: (N)`, `XxxError:`, `fatal:`/`error:`,
+   `E: `, `npm ERR!`. The success indicators still run first for terminal output.
+3. Nothing else is classified by content.
+4. `response` is never a failure.
+5. `_20_error_comprehension` diagnoses terminal tools only, and the logger trusts its diagnosis only for them.
+
+Thresholds and advice texts are unchanged. Evidence, replay instruments, the hand-labelled real-failure guard and the
+mutant suite: `D:\Vibecode\Kestrel\studies\2026-12-06-fallback-classifier\README.md`. Deployed 2026-12-06 18:18:29Z;
+#1006 proved it live (old rule 2 warnings, new rule 0, logged 0).
 
 ## Files to Create
 

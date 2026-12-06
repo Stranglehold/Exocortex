@@ -34,6 +34,7 @@ from helpers.tool import Response
 
 CONFIG_PATH = "/a0/usr/memory/classification_config.json"
 DIAGNOSIS_KEY = "_error_diagnosis"
+TERMINAL_TOOLS = {"code_execution_tool", "input"}   # the only results these classes read
 
 DEFAULT_CONFIG = {
     "enabled": True,
@@ -226,6 +227,13 @@ class ErrorComprehension(Extension):
             # Step 2a: Skip response tool — its output is agent speech, not command output.
             # Signal patterns like r"(?i)\?\s*$" would false-positive on any greeting.
             if kwargs.get("tool_name") == "response":
+                return
+
+            # Step 2b (2026-12-06, Kestrel; Fable's review 8de43ddf): these classes are TERMINAL signatures (an
+            # interactive prompt, an import error, a hung session, an early-exit heredoc). Other tools return search
+            # hits, file contents and prose, where a line ending in "?" is a question, not a prompt; a diagnosis there
+            # was recorded as a failure, fed the fallback warnings and reached lesson capture and the supervisor.
+            if str(kwargs.get("tool_name") or "").split(":", 1)[0] not in TERMINAL_TOOLS:
                 return
 
             config = _load_config()
