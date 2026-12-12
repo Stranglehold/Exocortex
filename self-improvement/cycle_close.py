@@ -42,6 +42,31 @@ arguments, and one gate.
                          missing, width_slugs}}). Before that date it was the flat pages object
                          {"claimed": N, "actual_writes": M}; two historical journal rows carry that flat form. A
                          reader must accept both shapes (no code consumer existed at the change; Kestrel checked).
+
+ACTION (2026-12-10, Opus's cycle-pipeline Phase 2 with rulings G1-G3; Kestrel's build; Fable's measurement inputs):
+  --artifacts N          artifacts produced this cycle (ACTION; default 0)
+  --artifact-dir PATH    the artifact directory, workspace/artifacts/<synthesis file stem>/
+  --reason TEXT          why nothing was produced (an honest empty close: --artifacts 0 --reason "...")
+  gate                   N counts only when ALL hold; otherwise N is corrected to 0 and the failed checks are recorded
+                         in verify_flag["artifacts"] (the close itself never fails):
+                           - the directory is inside workspace/artifacts/
+                           - it holds a file that is not markdown, written this cycle (runs/ and VERDICT excluded)
+                           - it holds a run record written this cycle by artifact_run.py (runs/*.json, state finished
+                             or interrupted, with exit_status; a bare "started" record is not a run)
+                           - its VERDICT file's first non-empty line is a verdict line: starts with "Verdict" and
+                             carries SURVIVED, REFUTED or COULD NOT RUN in capitals (Fable's pipeline_measures M5
+                             pattern, so the gate and the measurement read one shape)
+                           - the directory's name is a real synthesis page's stem (wiki/synthesis/<stem>.md exists):
+                             she types the name, and a typo must not count as a test of nothing
+  --considered "s1,s2"   for an empty close: the candidate stems she read; each is checked against this fire's
+                         `offered` rows and the ones that were not offered are recorded
+  journal                artifacts, artifact_dir, reason, verdict, run_exit_status, run_record, synthesis_page,
+                         took, took_was_offered, close_kind, considered, considered_not_offered
+  offer record           the close rows in /a0/usr/plugins/_exocortex/state/action_offers.jsonl that the action
+                         detector counts (helpers/action_detector.py, INVOLVED): `taken` (page_slug = the page she
+                         took) followed by closed_with_verdict / closed_could_not_run / closed_no_verdict, or one
+                         `closed_empty` row with page_slug null when she took nothing (then every page offered in this
+                         fire counts one attempt). A directory naming no real page is treated as nothing taken.
 """
 
 import argparse
@@ -63,6 +88,11 @@ _WIKI_DIR       = "/a0/usr/workdir/workspace/wiki"
 _WORKSPACE      = "/a0/usr/workdir/workspace"
 
 _DATE_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2}|\d{8})[_-]")
+_ARTIFACTS_DIR  = "/a0/usr/workdir/workspace/artifacts"
+_SYNTH_DIR      = "/a0/usr/workdir/workspace/wiki/synthesis"
+_ACTION_OFFERS  = "/a0/usr/plugins/_exocortex/state/action_offers.jsonl"
+# Fable's pipeline_measures.py M5 pattern, verbatim: the gate and the measurement must agree on what a verdict is.
+_VERDICT_LINE   = re.compile(r"(?m)^\W{0,6}[Vv]erdict\b[^\n]{0,80}?\b(SURVIVED|REFUTED|COULD NOT RUN)\b")
 
 
 def _read_state() -> dict:
@@ -116,10 +146,102 @@ def _builds_on_width(builds_on: str) -> dict:
     }
 
 
+def _artifact_gate(artifact_dir: str, cycle_start: float) -> dict:
+    """The ACTION gate's checks for one artifact directory. `ok` only when every check passes."""
+    out = {"dir": artifact_dir or None, "inside_artifacts": False, "exists": False, "fresh_non_md": 0,
+           "run_record": None, "run_exit_status": None, "verdict": None, "synthesis_page": None, "ok": False}
+    if not artifact_dir:
+        return out
+    full = artifact_dir if os.path.isabs(artifact_dir) else os.path.join(_WORKSPACE, artifact_dir)
+    real, base = os.path.realpath(full), os.path.realpath(_ARTIFACTS_DIR)
+    out["inside_artifacts"] = real != base and real.startswith(base + os.sep)
+    out["exists"] = os.path.isdir(real)
+    if not (out["inside_artifacts"] and out["exists"]):
+        return out
+    stem = os.path.basename(real.rstrip(os.sep))
+    out["synthesis_page"] = "wiki/synthesis/%s.md" % stem
+    out["synthesis_page_exists"] = os.path.isfile(os.path.join(_SYNTH_DIR, stem + ".md"))
+    fresh = 0
+    for root, dirs, files in os.walk(real):
+        dirs[:] = [d for d in dirs if d != "runs"]
+        for fn in files:
+            if fn.lower().endswith(".md") or (root == real and fn == "VERDICT"):
+                continue
+            try:
+                if cycle_start and os.path.getmtime(os.path.join(root, fn)) >= cycle_start:
+                    fresh += 1
+            except OSError:
+                pass
+    out["fresh_non_md"] = fresh
+    runs_dir = os.path.join(real, "runs")
+    best = None
+    if os.path.isdir(runs_dir):
+        for fn in sorted(os.listdir(runs_dir)):
+            p = os.path.join(runs_dir, fn)
+            if not fn.endswith(".json"):
+                continue
+            try:
+                if not cycle_start or os.path.getmtime(p) < cycle_start:
+                    continue
+                rec = json.load(open(p, encoding="utf-8"))
+            except Exception:
+                continue
+            # A run record is one artifact_run.py wrote and completed: "finished", or "interrupted" (it was stopped, and
+            # recorded that). A bare "started" record is a trace that a run began, not a run.
+            if isinstance(rec, dict) and "exit_status" in rec and str(rec.get("runner", "")).startswith("artifact_run") \
+                    and rec.get("state", "finished") in ("finished", "interrupted"):
+                best = (fn, rec)
+    if best:
+        out["run_record"] = "runs/" + best[0]
+        out["run_exit_status"] = best[1].get("exit_status")
+    vpath = os.path.join(real, "VERDICT")
+    if os.path.isfile(vpath):
+        try:
+            first = next((ln for ln in open(vpath, encoding="utf-8", errors="replace") if ln.strip()), "")
+        except Exception:
+            first = ""
+        m = _VERDICT_LINE.match(first)
+        out["verdict"] = m.group(1) if m else None
+        if not m:
+            out["verdict_line"] = first.strip()[:120]
+    out["ok"] = bool(fresh and out["run_record"] and out["verdict"] and out["synthesis_page_exists"])
+    return out
+
+
+def _fire_offered(context_id) -> set:
+    """Page stems the watcher offered in this fire (`offered` rows carrying this context id)."""
+    out = set()
+    if not context_id or not os.path.exists(_ACTION_OFFERS):
+        return out
+    try:
+        with open(_ACTION_OFFERS, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict) and ev.get("kind") == "offered" and ev.get("context_id") == context_id \
+                        and ev.get("page_slug"):
+                    out.add(str(ev["page_slug"]))
+    except OSError:
+        pass
+    return out
+
+
+def _write_offer_rows(rows: list) -> None:
+    try:
+        os.makedirs(os.path.dirname(_ACTION_OFFERS), exist_ok=True)
+        with open(_ACTION_OFFERS, "a", encoding="utf-8", newline="\n") as fh:
+            for r in rows:
+                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"[cycle_close] WARNING: action offer record write failed: {e}", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Close an idle cycle — batch bookkeeping")
     parser.add_argument("--cycle-type",     required=True,
-                        choices=["MAINTAIN", "BUILD", "EXPLORE", "SYNTHESIZE"],
+                        choices=["MAINTAIN", "BUILD", "EXPLORE", "SYNTHESIZE", "ACTION"],
                         help="Type of cycle being closed")
     parser.add_argument("--activity",       required=True,
                         help="One-line summary of what this cycle accomplished")
@@ -141,6 +263,14 @@ def main():
                         help="SYNTHESIZE: comma-separated paths the synthesis joined (workspace-relative or absolute)")
     parser.add_argument("--page",           default="",
                         help="SYNTHESIZE: path of the synthesis page written this cycle (gated on existence when --syntheses > 0)")
+    parser.add_argument("--artifacts",      type=int, default=0,
+                        help="ACTION: artifacts produced (gated: run record + verdict + a non-markdown file, this cycle)")
+    parser.add_argument("--artifact-dir",   default="",
+                        help="ACTION: workspace/artifacts/<synthesis file stem>/")
+    parser.add_argument("--reason",         default="",
+                        help="ACTION: why nothing was produced (honest empty close with --artifacts 0)")
+    parser.add_argument("--considered",     default="",
+                        help="ACTION empty close: comma-separated stems of the candidates you read")
     parser.add_argument("--priority",       default="routine",
                         choices=["routine", "notable", "urgent"],
                         help="Office panel priority (routine/notable/urgent)")
@@ -218,6 +348,46 @@ def main():
               f"paths exist) — corrected to 0", file=sys.stderr)
         args.syntheses = 0
 
+    # ── ACTION gate: an artifact counts only with a recorded run and a verdict ───
+    art_verify = None
+    art = None
+    if args.artifacts or args.artifact_dir or args.cycle_type == "ACTION":
+        art = _artifact_gate((args.artifact_dir or "").strip(), float(state.get("last_cycle_start", 0) or 0))
+        if args.artifacts > 0 and not art["ok"]:
+            art_verify = {"claimed": args.artifacts, **{k: art.get(k) for k in ("dir", "inside_artifacts", "exists",
+                          "synthesis_page_exists", "fresh_non_md", "run_record", "verdict")}}
+            print(f"[cycle_close] VERIFY-GATE: artifacts claimed={args.artifacts} but the gate did not pass "
+                  f"(inside_artifacts={art['inside_artifacts']} exists={art['exists']} "
+                  f"synthesis_page_exists={art.get('synthesis_page_exists')} fresh_non_md={art['fresh_non_md']} "
+                  f"run_record={art['run_record']} verdict={art['verdict']}) — corrected to 0", file=sys.stderr)
+            args.artifacts = 0
+        # The offer record the action detector counts (fire-level: what she took, or that she took nothing).
+        offered = _fire_offered(context_id)
+        considered = [c.strip().strip("/") for c in (args.considered or "").split(",") if c.strip()]
+        considered = [os.path.basename(c)[:-3] if c.endswith(".md") else os.path.basename(c) for c in considered]
+        took = os.path.basename(os.path.realpath(art["dir"] if os.path.isabs(art["dir"] or "")
+                                                 else os.path.join(_WORKSPACE, art["dir"] or "")).rstrip(os.sep)) \
+            if art["dir"] and art["inside_artifacts"] and art.get("synthesis_page_exists") else None
+        base = {"cycle": cycle_n, "context_id": context_id, "at": now_iso}
+        if took:
+            v = art["verdict"]
+            close_kind = ("closed_could_not_run" if v == "COULD NOT RUN" else
+                          "closed_with_verdict" if v else "closed_no_verdict")
+            rows = [{"kind": "taken", "page_slug": took, **base, "was_offered": took in offered},
+                    {"kind": close_kind, "page_slug": took, **base, "verdict": v, "artifacts": args.artifacts}]
+        else:
+            close_kind = "closed_empty"
+            why = (args.reason or "").strip() or None
+            if art["dir"] and not (art["inside_artifacts"] and art.get("synthesis_page_exists")):
+                why = "artifact dir names no synthesis page (%s)%s" % (art["dir"], "; " + why if why else "")
+            rows = [{"kind": "closed_empty", "page_slug": None, **base, "reason": why,
+                     "considered": considered, "considered_not_offered": [c for c in considered if c not in offered],
+                     "offered": sorted(offered)}]
+        art.update({"took": took, "took_was_offered": (took in offered) if took else None, "close_kind": close_kind,
+                    "considered": considered, "considered_not_offered": [c for c in considered if c not in offered]})
+        if args.cycle_type == "ACTION":
+            _write_offer_rows(rows)
+
     # ── 1. Journal entry ──────────────────────────────────────────────────────
     journal_entry = {
         "type":             "cycle_close",
@@ -243,11 +413,23 @@ def main():
     if page or args.cycle_type == "SYNTHESIZE":
         journal_entry["page"] = page or None
         journal_entry["page_exists"] = page_exists
+    if art is not None:
+        journal_entry["artifacts"] = args.artifacts
+        journal_entry["artifact_dir"] = art["dir"]
+        journal_entry["reason"] = (args.reason or "").strip() or None
+        journal_entry["verdict"] = art["verdict"]
+        journal_entry["run_exit_status"] = art["run_exit_status"]
+        journal_entry["run_record"] = art["run_record"]
+        journal_entry["synthesis_page"] = art["synthesis_page"]
+        for k in ("took", "took_was_offered", "close_kind", "considered", "considered_not_offered"):
+            journal_entry[k] = art.get(k)
     verify = {}
     if pages_verify:
         verify["pages_deepened"] = pages_verify
     if synth_verify:
         verify["syntheses"] = synth_verify
+    if art_verify:
+        verify["artifacts"] = art_verify
     if verify:
         journal_entry["verify_flag"] = verify
     try:
@@ -277,6 +459,9 @@ def main():
     }
     if bo is not None:
         feed_entry["builds_on_width_slugs"] = bo["width_slugs"]
+    if art is not None:
+        feed_entry["artifacts"] = args.artifacts
+        feed_entry["verdict"] = art["verdict"]
     try:
         with open(_FEED_PATH, "a", encoding="utf-8") as f:
             f.write(json.dumps(feed_entry) + "\n")
@@ -292,6 +477,7 @@ def main():
         "sleep_findings":   args.sleep_findings,
         "pages_deepened":   args.pages_deepened,
         "syntheses":        args.syntheses,
+        "artifacts":        args.artifacts,
         "priority":         args.priority,
         "status":           args.status,
         # Self-reported completion: the daemon DEASSERTS the "cycle in progress"

@@ -149,6 +149,9 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
 .of-chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
 .of-chip { border:1px solid var(--pk-border); padding:2px 6px; font-family:var(--of-mono); font-size:9px; color:var(--pk-muted); letter-spacing:.06em; }
 .of-chip b { color:var(--pk-text); font-weight:400; margin-left:4px; }
+.of-chip.of-act { cursor:pointer; color:var(--pk-text); }
+.of-chip.of-hold { user-select:none; background:linear-gradient(to right, color-mix(in srgb, var(--pk-select) 35%, transparent) 0%, transparent 0%); }
+.of-chip.of-hold.holding { background:linear-gradient(to right, color-mix(in srgb, var(--pk-select) 35%, transparent) 100%, transparent 100%); transition:background 1.2s linear; }
 .of-comp { font-family:var(--of-mono); font-size:13px; display:flex; justify-content:space-between; align-items:baseline; padding:2px 0 4px; }
 .of-comp b { color:var(--pk-select); font-weight:400; }
 .of-comp .lbl { font-size:9px; letter-spacing:.16em; text-transform:uppercase; color:var(--pk-muted); }
@@ -159,6 +162,7 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
 .of-seq .s.next { border-style:dashed; color:var(--pk-text); }
 .of-seq .note { color:var(--pk-muted); margin-left:6px; font-size:9px; letter-spacing:.06em; text-transform:uppercase; }
 .of-empty { color:var(--pk-muted); font-size:11px; padding:6px 0; }
+.of-empty.dev-warn { color:var(--pk-warn); } .of-empty.dev-crit { color:var(--pk-err); }
 
 /* the footer band of verbs (CASSETTE); the state is a word, the buttons are verbs */
 .of-foot { flex-shrink:0; border-top:1px solid var(--pk-hairline); padding:6px 12px 8px; font-family:var(--of-mono);
@@ -202,7 +206,7 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
   const FEED = (window.OFFICE_FEED_URL || '/api/plugins/_exocortex/office_feed');
   const CTRL = (window.OFFICE_CONTROL_URL || '/api/plugins/_exocortex/idle_control');
   const POLL_MS = 20000;
-  const PAGES = ['status', 'ledger', 'log'];
+  const PAGES = ['status', 'queue', 'ledger', 'log'];
   let openRow = null, timer = null, last = null, seen = null;
   let page = 'status';
   try { const p = localStorage.getItem('office.page'); if (PAGES.includes(p)) page = p; } catch (e) {}
@@ -248,7 +252,7 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
 
     // ── STATUS page: the sources as a thin-rule table, the rotation as Required / Current ─────────────────────
     function pStatus(d) {
-      const eng = env(d, 'engine'), mcp = env(d, 'mcp'), mdl = env(d, 'model'), pr = env(d, 'prompt'), ctl = env(d, 'control');
+      const eng = env(d, 'engine'), mcp = env(d, 'mcp'), pr = env(d, 'prompt'), ctl = env(d, 'control');
       const c = ctl.value || {};
       let engV = 'disabled', engDev = '';
       if (c.enabled) { if (c.paused_until) { engV = `paused until ${hm(c.paused_until)}`; engDev = 'dev-warn'; } else engV = 'enabled'; }
@@ -257,26 +261,27 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
       const up = servers.filter(s => s.connected).length;
       let mcpV = servers.length ? `${up}/${servers.length} connected${mem && mem.tools != null ? ` · ${mem.tools} tools` : ''}` : '—', mcpDev = '';
       if (mem && !mem.connected) { mcpV = `memory tool DOWN · ${up}/${servers.length}`; mcpDev = 'dev-crit'; }
-      const loaded = (mdl.value && mdl.value.loaded) || [];
-      const chat = loaded.find(m => !/embed/i.test(m.id || '')) || loaded[0];
-      const mdlV = chat ? `${esc(chat.id)} · ${(chat.ctx/1024|0)}K ctx${loaded.length > 1 ? ` (+${loaded.length-1})` : ''}` : 'not loaded';
       const prV = pr.value ? `${esc(pr.value.md5_short)} · ${hm(pr.value.mtime)}` : '—';
       const tr = (k, v, e, dev, extraR) => `<tr class="${dev || devFor(e)}"><td class="k">${esc(k)}</td><td class="v">${v}</td><td class="r">${extraR || reason(e)}</td></tr>`;
       const rows = [tr('engine', esc(engV), ctl, engDev, c.pause_reason ? esc(c.pause_reason) : reason(ctl)),
-                    tr('memory tool', mcpV, mcp, mcpDev), tr('model', mdlV, mdl), tr('prompt', prV, pr)].join('');
+                    tr('memory tool', mcpV, mcp, mcpDev), tr('prompt', prV, pr)].join('');
       const ro = env(d, 'rotation'); const v = ro.value || {}; const seq = v.sequence || [];
       const slots = seq.map((s, i) => `<span class="s ${i === v.position ? 'cur' : ''} ${i === (v.position + 1) % (seq.length || 1) && seq.length ? 'next' : ''}">${esc(s[0])}</span>`).join('');
       const req = (k, need, have) => `<tr><td class="k">${esc(k)}</td><td class="num">${need == null ? '—' : esc(need)}</td><td class="num">${have == null ? '—' : esc(have)}</td></tr>`;
       return `<div class="of-page ${page === 'status' ? 'cur' : ''}" data-page="status">
         <div><div class="of-sec-t"><span>sources</span><span class="at">${eng.state === 'ok' ? `read ${hms(d.generated_at)}` : ''}</span></div>
           <table class="of-tbl"><tbody>${rows}</tbody></table></div>
+        ${pModels(d)}
         <div><div class="of-sec-t"><span>rotation</span><span class="at">${ro.state === 'ok' ? '' : reason(ro)}</span></div>
           <div class="of-seq">${slots}${v.next ? `<span class="note">next ${esc(v.next)}</span>` : ''}</div>
-          <table class="of-tbl"><thead><tr><th></th><th class="num">required</th><th class="num">current</th></tr></thead><tbody>
+          <div class="of-empty">${v.mode === 'profile' ? `profile <b>${esc(v.profile)}</b> · slot ${esc((v.position ?? 0) + 1)} of ${esc(seq.length)}` : 'counter rotation (no profile)'}${v.pending ? ` · ${esc(v.pending)} selected, starts at the next rotation boundary` : ''}${v.returning_to_legacy ? ' · selection cleared, counter rotation returns at the next boundary' : ''}</div>
+          ${v.deviation ? `<div class="of-empty dev-warn">${esc(v.deviation)}</div>` : ''}
+          ${v.mode === 'profile' ? '' : `<table class="of-tbl"><thead><tr><th></th><th class="num">required</th><th class="num">current</th></tr></thead><tbody>
             ${req('maintain, then cooldown', v.maintain_cooldown_threshold, v.consecutive_maintain_count)}
             ${req('builds before synthesis', v.synthesize_after_builds, v.build_cycle_count)}
             ${v.explore_time_cap_cycles != null ? req('explore, time cap (cycles)', v.explore_time_cap_cycles, null) : ''}
-          </tbody></table></div>
+          </tbody></table>`}
+          ${pProfileSelector()}</div>
       </div>`;
     }
 
@@ -373,8 +378,142 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
     }
 
     // ── render ────────────────────────────────────────────────────────────────────────────────────────────────
+    // ── models (STATUS): what acted and what will act — three named values (Fable's build review §2.1) ─────────
+    // Read only in this step. A deviation (a cycle that ran on two presets, a next preset that differs from the last,
+    // a global name A0 does not resolve) is coloured, never hidden.
+    function pModels(d) {
+      const ps = env(d, 'presets'); const pv = ps.value || {};
+      const ran = pv.last_cycle_ran_on, nx = pv.next_cycle_will_use || {}, ch = pv.your_chats_use || {};
+      const devs = Array.isArray(pv.deviations) ? pv.deviations : [];
+      const p = x => x && x.preset ? `${esc(x.preset)}${x.chat_model ? ` · ${esc(x.chat_model)}` : ''}` : '—';
+      const mixed = ran && ran.start && ran.end && ran.start.preset !== ran.end.preset;
+      const ranV = ran ? `${mixed ? `${p(ran.start)} → ${p(ran.end)}` : p(ran.end || ran.start)}` : '—';
+      const ranR = ran ? `cycle ${esc(ran.cycle)} · ${esc(ran.type || '')}${(ran.end || ran.start) && (ran.end || ran.start).model ? ` · ${esc((ran.end || ran.start).model)}` : ''}` : reason(ps);
+      const lastP = ran ? ((ran.end || ran.start || {}).preset) : null;
+      const nextDev = lastP && nx.preset && lastP !== nx.preset ? 'dev-warn' : '';
+      const tr = (k, v, r, dev) => `<tr class="${dev || ''}"><td class="k">${esc(k)}</td><td class="v">${v}</td><td class="r">${r || ''}</td></tr>`;
+      const rows = [tr('last cycle ran on', ranV, ranR, mixed ? 'dev-warn' : (ps.state === 'ok' ? '' : devFor(ps))),
+                    tr('next cycle will use', p(nx), esc(nx.source || ''), nextDev),
+                    tr('your chats use', p(ch), ch.falls_back ? `configured ${esc(ch.configured)} does not resolve` : 'set in Agent Zero settings', ch.falls_back ? 'dev-crit' : '')].join('');
+      return `<div><div class="of-sec-t"><span>models</span><span class="at">${ps.state === 'ok' ? '' : reason(ps)}</span></div>
+          <table class="of-tbl"><tbody>${rows}</tbody></table>
+          ${devs.map(x => `<div class="of-empty dev-warn">${esc(x)}</div>`).join('')}
+          ${pCycleSelector()}</div>`;
+    }
+
+    // ── the idle-cycle model chooser (step 2) ───────────────────────────────────────────────────────────────
+    // Jake, 2026-12-06: the Office panel sets the model for idle cycles; the default model stays in Agent Zero's own
+    // settings. So the list is A0's own presets (names and model ids only), the choice is stored as a preset NAME and a
+    // fire applies it through A0's own per-chat override. Presets that would re-index her memory are shown, greyed,
+    // with the reason. A click only ARMS a choice; holding the confirm chip sets it (Fable's review §2.7).
+    const CFG = (window.OFFICE_CONFIG_URL || '/api/plugins/_exocortex/idle_config');
+    let cycOpen = false, cycList = null, cycArmed = null, cycMsg = '', cycHold = null;
+    async function cycFetch(body) {
+      const r = await fetch(CFG, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    }
+    async function cycLoad() {
+      try { const j = await cycFetch({action: 'get_presets'}); if (j.error) throw new Error(j.error); cycList = j; }
+      catch (e) { cycList = null; cycMsg = `the preset list could not be read · ${e.message || e}`; }
+      if (last) render(last, true);
+    }
+    async function cycSet(name) {
+      try {
+        const j = await cycFetch({action: 'set_cycle_preset', preset: name});
+        if (!j || j.success !== true) throw new Error((j && j.error) || 'refused');
+        cycArmed = null;
+        cycMsg = `idle cycles will use ${name || 'the global preset'} from the next cycle · ${hms(new Date().toISOString())} · by the panel`;
+        await cycLoad(); await load();
+      } catch (e) { cycMsg = `NOT changed · ${e.message || e}`; if (last) render(last, true); }
+    }
+    function pCycleSelector() {
+      const chip = (attr, text) => `<span class="of-chip of-act" ${attr}>${esc(text)}</span>`;
+      if (!cycOpen) return `<div class="of-chips">${chip('data-cyc-open="1"', 'choose the idle-cycle model')}</div>${cycMsg ? `<div class="of-empty">${esc(cycMsg)}</div>` : ''}`;
+      const L = cycList;
+      const cur = L && L.cycle && L.cycle.selection ? (L.cycle.selection.preset || null) : null;
+      const row = (key, cls, k, v, r) => `<tr class="${cls}" ${key}><td class="k">${k}</td><td class="v">${v}</td><td class="r">${r}</td></tr>`;
+      const follow = row('data-cyc=""', `row ${(cycArmed === '' || (cycArmed === null && cur === null)) ? 'sel' : ''}`,
+        cur === null ? 'cycles' : '', 'follow the global preset', 'the default model, set in Agent Zero settings');
+      const rows = L ? (L.presets || []).map(p => {
+        const isCur = cur === p.name, armed = cycArmed === p.name, why = (p.warnings || []).join(' · ');
+        return row(p.selectable ? `data-cyc="${esc(p.name)}"` : '', `${p.selectable ? 'row' : 'lost'} ${(armed || (cycArmed === null && isCur)) ? 'sel' : ''}`,
+          `${isCur ? 'cycles' : ''}${isCur && p.global ? ' · ' : ''}${p.global ? 'global' : ''}`,
+          `${esc(p.name)} · ${esc(p.chat_model)}`, p.selectable ? esc(why) : `not usable for idle cycles · ${esc(why)}`);
+      }).join('') : '';
+      const hold = cycArmed !== null ? `<div class="of-chips"><span class="of-chip of-act of-hold" data-hold="cycle">hold to set idle cycles to ${esc(cycArmed || 'the global preset')}</span>${chip('data-cyc-cancel="1"', 'cancel')}</div>` : '';
+      return `<div class="of-chips">${chip('data-cyc-open="0"', 'close the model chooser')}</div>
+        ${L ? `<table class="of-tbl"><tbody>${follow}${rows}</tbody></table>` : `<div class="of-empty">${cycMsg ? esc(cycMsg) : 'reading the preset list…'}</div>`}
+        ${hold}${cycMsg && L ? `<div class="of-empty">${esc(cycMsg)}</div>` : ''}`;
+    }
+
+    // ── the cycle profile chooser (2026-12-10, Opus's cycle-pipeline Phase 2) ──────────────────────────────────
+    // A profile is an explicit sequence of cycle types; what the table shows is what fires. The choice is one config
+    // key (idle_time_engine.cycle_profile), adopted by the watcher at the next rotation boundary, never mid-rotation.
+    // Same verbs as the model chooser: a click arms, holding the chip sets.
+    let profOpen = false, profList = null, profArmed = null, profMsg = '', profHold = null;
+    async function profLoad() {
+      try { const j = await cycFetch({action: 'get_cycle_profiles'}); if (j.error) throw new Error(j.error); profList = j; }
+      catch (e) { profList = null; profMsg = `the profile list could not be read · ${e.message || e}`; }
+      if (last) render(last, true);
+    }
+    async function profSet(name) {
+      try {
+        const j = await cycFetch({action: 'set_cycle_profile', profile: name});
+        if (!j || j.success !== true) throw new Error((j && j.error) || 'refused');
+        profArmed = null;
+        profMsg = `${name ? `profile ${name}` : 'the counter rotation'} starts at the next rotation boundary · ${hms(new Date().toISOString())} · by the panel`;
+        await profLoad(); await load();
+      } catch (e) { profMsg = `NOT changed · ${e.message || e}`; if (last) render(last, true); }
+    }
+    const LETTER = t => ({SYNTHESIZE: 'S', ACTION: 'A', BUILD: 'B', EXPLORE: 'E', MAINTAIN: 'M'}[t] || '?');
+    function pProfileSelector() {
+      const chip = (attr, text) => `<span class="of-chip of-act" ${attr}>${esc(text)}</span>`;
+      if (!profOpen) return `<div class="of-chips">${chip('data-prof-open="1"', 'choose the cycle profile')}</div>${profMsg ? `<div class="of-empty">${esc(profMsg)}</div>` : ''}`;
+      const L = profList;
+      const cur = L ? (L.selection || null) : null;
+      const row = (key, cls, k, v, r) => `<tr class="${cls}" ${key}><td class="k">${k}</td><td class="v">${v}</td><td class="r">${r}</td></tr>`;
+      const none = row('data-prof=""', `row ${(profArmed === '' || (profArmed === null && cur === null)) ? 'sel' : ''}`,
+        cur === null ? 'selected' : '', 'counter rotation', 'no profile: the counters in config.json, as before');
+      const rows = L ? (L.profiles || []).map(p => {
+        const isCur = cur === p.name, armed = profArmed === p.name;
+        const seq = (p.sequence || []).map(LETTER).join(' ');
+        const budgets = Object.entries(p.step_budgets || {}).map(([k, n]) => `${LETTER(k)}${n}`).join(' ');
+        return row(p.usable ? `data-prof="${esc(p.name)}"` : '', `${p.usable ? 'row' : 'lost'} ${(armed || (profArmed === null && isCur)) ? 'sel' : ''}`,
+          `${isCur ? 'selected' : ''}${L.in_force === p.name ? `${isCur ? ' · ' : ''}in force` : ''}`,
+          `${esc(p.name)} · ${esc(seq)}`, p.usable ? esc(budgets ? `budgets ${budgets}` : (p.builtin ? 'built in' : 'from config')) : `not usable · ${esc(p.why || '')}`);
+      }).join('') : '';
+      const hold = profArmed !== null ? `<div class="of-chips"><span class="of-chip of-act of-hold" data-hold="profile">hold to select ${esc(profArmed || 'the counter rotation')}</span>${chip('data-prof-cancel="1"', 'cancel')}</div>` : '';
+      return `<div class="of-chips">${chip('data-prof-open="0"', 'close the profile chooser')}</div>
+        ${L ? `<table class="of-tbl"><tbody>${none}${rows}</tbody></table><div class="of-empty">takes effect at the next rotation boundary; the rotation in progress finishes first</div>` : `<div class="of-empty">${profMsg ? esc(profMsg) : 'reading the profiles…'}</div>`}
+        ${hold}${profMsg && L ? `<div class="of-empty">${esc(profMsg)}</div>` : ''}`;
+    }
+
+    // ── QUEUE page: the BUILD queue exactly as the detector computes it (read only in this step) ───────────────
+    // Every model-written string goes through esc(); rows carry their id in a data attribute for the verbs to come;
+    // no inline handlers (Fable's build review §2.2).
+    const QLABEL = { open: 'open', answered_citation: 'answered · cited', answered_cycle: 'answered · by a cycle', skipped: 'skipped', duplicate: 'duplicate' };
+    function pQueue(d) {
+      const qe = env(d, 'queue'); const qv = qe.value || {};
+      const rows = Array.isArray(qv.rows) ? qv.rows : [];
+      const cnt = qv.counts || {};
+      const chips = ['open', 'answered_cycle', 'answered_citation', 'skipped', 'duplicate'].filter(k => cnt[k]).map(k => `<span class="of-chip">${esc(QLABEL[k])}<b>${esc(cnt[k])}</b></span>`).join('');
+      const tr = r => `<tr class="${r.next ? 'sel' : (r.status === 'open' ? '' : 'lost')}" data-qid="${esc(r.id)}">
+          <td class="k">${r.next ? 'next · ' : ''}${esc(QLABEL[r.status] || r.status)}</td>
+          <td>${esc(r.question)}</td>
+          <td class="r">${esc(r.source)}${r.offers ? ` · offered ${esc(r.offers)}×` : ''}</td></tr>`;
+      const note = `closure and skip are per source page: a synthesis's questions are answered together, and a source offered ${esc(qv.skip_after ?? 2)}× in completed cycles without an answer is skipped with all its questions`;
+      return `<div class="of-page ${page === 'queue' ? 'cur' : ''}" data-page="queue">
+        <div><div class="of-sec-t"><span>build queue · ${esc(qv.kind || '—')}</span><span class="at">${qe.state === 'ok' ? `computed ${mins(qe.age_s)} ago` : reason(qe)}</span></div>
+          <div class="of-chips">${chips}</div>
+          <div class="of-empty">${note}${qv.truncated ? ` · showing the first ${esc(rows.length)} of ${esc(qv.total)}` : ''}</div>
+          ${rows.length ? `<table class="of-tbl"><tbody>${rows.map(tr).join('')}</tbody></table>` : `<div class="of-empty">${qe.state === 'ok' ? 'the queue is empty' : reason(qe)}</div>`}</div>
+      </div>`;
+    }
+
     function tabsFor(d) {
-      const n = { status: null, ledger: null, log: null };
+      const n = { status: null, queue: null, ledger: null, log: null };
+      const qv = env(d, 'queue').value; n.queue = qv && qv.counts ? (qv.counts.open || 0) : null;
       const ended = (Array.isArray(env(d, 'endings').value) ? env(d, 'endings').value : []).filter(r => r.event === 'ended').length;
       const sp = (env(d, 'ledger').value || {}).span || {};
       n.log = ended || null; n.ledger = sp.closed_joined_state === 'ok' ? `${sp.closed_joined}/${sp.fired}` : null;
@@ -386,7 +525,7 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
       where.textContent = page;
       cass.innerHTML = zNow(d);
       tabs.innerHTML = tabsFor(d);
-      body.innerHTML = pStatus(d) + pLedger(d) + pLog(d);
+      body.innerHTML = pStatus(d) + pQueue(d) + pLedger(d) + pLog(d);
       foot.innerHTML = zFoot(d);
       if (!quiet) showSlate(slateFor(d));
     }
@@ -459,8 +598,31 @@ html[data-exo-room] .office .of-bg, html[data-exo-room] .office .of-scan, html[d
       if (ev.target.closest('.of-slate')) { showSlate(null); return; }
       const tb = ev.target.closest('[data-tab]'); if (tb) { setPage(tb.getAttribute('data-tab')); return; }
       const t = ev.target.closest('[data-toggle]'); if (t) { const k = t.getAttribute('data-toggle'); openRow = openRow === k ? null : k; if (last) render(last, true); return; }
+      const co = ev.target.closest('[data-cyc-open]'); if (co) { cycOpen = co.getAttribute('data-cyc-open') === '1'; cycArmed = null; cycMsg = ''; if (cycOpen) cycLoad(); else if (last) render(last, true); return; }
+      const cc = ev.target.closest('[data-cyc-cancel]'); if (cc) { cycArmed = null; if (last) render(last, true); return; }
+      const cy = ev.target.closest('[data-cyc]'); if (cy) { cycArmed = cy.getAttribute('data-cyc'); cycMsg = ''; if (last) render(last, true); return; }
+      const po = ev.target.closest('[data-prof-open]'); if (po) { profOpen = po.getAttribute('data-prof-open') === '1'; profArmed = null; profMsg = ''; if (profOpen) profLoad(); else if (last) render(last, true); return; }
+      const pc = ev.target.closest('[data-prof-cancel]'); if (pc) { profArmed = null; if (last) render(last, true); return; }
+      const pr = ev.target.closest('[data-prof]'); if (pr) { profArmed = pr.getAttribute('data-prof'); profMsg = ''; if (last) render(last, true); return; }
       const b = ev.target.closest('[data-act]'); if (b) control(b.getAttribute('data-act'));
     });
+    // hold to confirm: about a second of pressure sets the armed choice; releasing early cancels
+    root.addEventListener('pointerdown', ev => {
+      const h = ev.target.closest('[data-hold="cycle"]'); if (!h || cycArmed === null || cycHold) return;
+      const name = cycArmed; h.classList.add('holding');
+      cycHold = setTimeout(() => { cycHold = null; cycSet(name); }, 1200);
+    });
+    root.addEventListener('pointerdown', ev => {
+      const h = ev.target.closest('[data-hold="profile"]'); if (!h || profArmed === null || profHold) return;
+      const name = profArmed; h.classList.add('holding');
+      profHold = setTimeout(() => { profHold = null; profSet(name); }, 1200);
+    });
+    const cycCancelHold = () => {
+      if (cycHold) { clearTimeout(cycHold); cycHold = null; }
+      if (profHold) { clearTimeout(profHold); profHold = null; }
+      const h = root.querySelector('[data-hold].holding'); if (h) h.classList.remove('holding');
+    };
+    window.addEventListener('pointerup', cycCancelHold); window.addEventListener('pointercancel', cycCancelHold);
 
     // poll only while shown. Two conditions, both needed (2026-09-15): the IntersectionObserver, like the panes this one
     // replaces, and the canvas wrapper's is-active class, because an inactive surface keeps its DOM at opacity 0 and an

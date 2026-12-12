@@ -56,7 +56,16 @@ _MODEL_REFRESH_EVERY = 60   # s — the daemon refreshes; office_feed only ever 
 _MODEL_FETCH_DEADLINE = 2   # s — hard cap; a slow model server must not stall the daemon
 
 _ACTIVATION_SENTINEL = "## IDLE-TIME CYCLE ACTIVATED"
-_STEP_BUDGETS        = {"MAINTAIN": 15, "BUILD": 30, "EXPLORE": 20, "SYNTHESIZE": 25}
+_STEP_BUDGETS        = {"MAINTAIN": 15, "BUILD": 30, "EXPLORE": 20, "SYNTHESIZE": 25, "ACTION": 35}
+# Cycle profiles and ACTION (2026-12-10, Opus's cycle-pipeline Phase 2, rulings G1-G4; Kestrel's build). Both helpers
+# are loaded BY PATH on every fire, like the queue detector in api/idle_cycle.py, so a helper change needs no watcher
+# restart. A helper that fails to load leaves this watcher on its own _select_cycle_type (the counter rotation it has
+# always run): a broken helper can never stop cycles, only hold them on the old rotation.
+_ROTATION_HELPER     = "/a0/usr/plugins/_exocortex/helpers/cycle_rotation.py"
+_ACTION_HELPER       = "/a0/usr/plugins/_exocortex/helpers/action_detector.py"
+_ACTION_OFFERS       = "/a0/usr/plugins/_exocortex/state/action_offers.jsonl"   # detector memory + Fable's row
+_ACTION_ANCHOR       = "**Your task this cycle — ACTION:**"
+_HELPER_WARNED       = set()
 _POLL_INTERVAL       = 60   # seconds between polls
 _STARTUP_GRACE       = 30   # seconds to wait on boot before first poll (A0 startup time)
 MAX_TOTAL_CYCLES     = 100000   # effectively unlimited — Jake explicit on 2026-05-16 ("no cap or limit"). Counter still tracks for observability; cap is just very far away.
@@ -491,6 +500,17 @@ def _atomic_check_and_fire(config: dict) -> bool:
             if now - state.get("last_cycle_start", 0) < min_gap:
                 return False
 
+        # Cycle model plan (Office panel step 2, 2026-12-06), asked BEFORE any counter moves. A refused plan (a
+        # stored cycle preset that can no longer be used, or a global preset whose embedder would re-index her
+        # memory) changes NO state: no cycle number spent, no rotation step, no last_cycle_start. One "refused" row
+        # is written per distinct reason. preview creates nothing (no context, no queue read). An unreachable
+        # preview falls through to the fire, whose own refusal is handled below (Fable's build review §11).
+        plan = _preview_plan()
+        if plan and plan.get("action") == "refuse":
+            _note_refusal(plan.get("reason") or "refused", plan.get("preset"))
+            return False
+        _clear_refusal()
+
         # Rotation reset — DETERMINISTIC, keyed on the type the daemon ASSIGNED to the cycle
         # that just resolved (state["last_cycle_type"]), NOT the agent's self-reported signal.
         # The local model sometimes mis-routes and reports the wrong cycle type; keying the
@@ -510,18 +530,35 @@ def _atomic_check_and_fire(config: dict) -> bool:
             except Exception:
                 pass
 
-        cycle_type = _select_cycle_type(state, config)
+        # Which slot fires: the active cycle profile's sequence (helpers/cycle_rotation.py), or this watcher's own
+        # counter rotation when no profile is selected or the helper is unavailable.
+        rot, rplan = _plan_rotation(state, config)
+        rot_snap = rot.snapshot(state) if rot else {}
+        cycle_type = rplan["type"] if rplan else _select_cycle_type(state, config)
+        slot = cycle_type
+        gate = None
+        if slot == "ACTION":
+            # Mechanical: the model never judges whether anything is buildable. No candidate -> BUILD in this slot.
+            gate = _action_gate()
+            cycle_type = gate["fire"]
+            if cycle_type != "ACTION":
+                print(f"[IDLE-WATCH] ACTION slot -> BUILD: {gate['reason']}", flush=True)
         # Per-container override: config.json "step_budgets" merges over the
         # hardcoded defaults so v17 can tune budgets (cost) without diverging
         # v16's deployed code. Absent config key -> defaults (v16 unchanged).
-        budgets    = {**_STEP_BUDGETS, **(config.get("step_budgets") or {})}
+        # A profile's own step_budgets merge last (2026-12-10).
+        budgets    = {**_STEP_BUDGETS, **(config.get("step_budgets") or {}), **((rplan or {}).get("step_budgets") or {})}
         max_steps  = budgets.get(cycle_type, config.get("max_steps_per_cycle", 20))
         activation = _build_activation_prompt(cycle_type, max_steps)
+        if gate and gate.get("block"):
+            activation = _inject_action(activation, gate["block"])
 
         # Save pre-increment values for cold-start grace rollback
         pre_cycle_count     = state.get("cycle_count", 0)
         pre_consec_maintain = state.get("consecutive_maintain_count", 0)
         pre_build_count     = state.get("build_cycle_count", 0)
+        pre_last_type       = state.get("last_cycle_type")
+        pre_last_start      = state.get("last_cycle_start", 0)
 
         print(
             f"[IDLE-WATCH] Activating {cycle_type} cycle #{pre_cycle_count + 1} "
@@ -539,23 +576,49 @@ def _atomic_check_and_fire(config: dict) -> bool:
         state["last_cycle_start"] = now
         state["cycle_count"]     = pre_cycle_count + 1
         state["last_cycle_type"] = cycle_type
+        reset = bool(rplan and rplan.get("reset_legacy_counters"))   # a return to the counter rotation starts clean
+        if rot and rplan:
+            rot.advance(state, rplan)
         if cycle_type == "MAINTAIN":
-            state["consecutive_maintain_count"] = pre_consec_maintain + 1
+            state["consecutive_maintain_count"] = (0 if reset else pre_consec_maintain) + 1
         elif cycle_type in ("BUILD", "SYNTHESIZE"):   # a SYNTHESIZE counts toward the explore cap
-            state["build_cycle_count"] = pre_build_count + 1
+            state["build_cycle_count"] = (0 if reset else pre_build_count) + 1
         _write_state(state)
 
         # Fire via the plugin idle_cycle endpoint (API-key, non-blocking) and CAPTURE
         # the context_id it returns — that id is how the next poll asks A0 whether the
         # cycle is still running (native is_running), the whole basis of the no-overlap
         # guarantee.
-        ctx_id = _fire_cycle(activation)
+        fire_reply = _fire_cycle_reply(activation)
+        ctx_id = (fire_reply or {}).get("context_id") or None
+        if not ctx_id and fire_reply and fire_reply.get("refused"):
+            # Refused between preview and fire (the plan changed in that window): undo EVERYTHING this poll moved,
+            # whatever the cold-start grace says. A refusal is not a failed fire and spends nothing.
+            state["cycle_active"]               = False
+            state["cycle_context_id"]           = ""
+            state["cycle_count"]                = pre_cycle_count
+            state["consecutive_maintain_count"] = pre_consec_maintain
+            state["build_cycle_count"]          = pre_build_count
+            state["last_cycle_type"]            = pre_last_type
+            state["last_cycle_start"]           = pre_last_start
+            if rot:
+                rot.restore(state, rot_snap)
+            _write_state(state)
+            plan = fire_reply.get("plan") or {}
+            _note_refusal(plan.get("reason") or fire_reply.get("error") or "refused", plan.get("preset"))
+            return False
         if ctx_id:
             state["cycle_context_id"] = ctx_id
             _write_state(state)
             print(f"[IDLE-WATCH] Cycle #{state['cycle_count']} fired → context {ctx_id}.", flush=True)
             _write_ending("fired", cycle=state.get("cycle_count"), context_id=ctx_id,
-                          type=cycle_type, budget=max_steps)
+                          type=cycle_type, budget=max_steps, slot=slot if slot != cycle_type else None,
+                          rotation=(rplan or {}).get("mode") or "legacy", profile=(rplan or {}).get("profile"),
+                          pos=(rplan or {}).get("pos"),
+                          sequence_len=len(rplan["sequence"]) if rplan and rplan.get("sequence") else None)
+            if gate is not None:
+                _write_action_decision(gate, cycle=state.get("cycle_count"), context_id=ctx_id, fired=cycle_type,
+                                       profile=(rplan or {}).get("profile"), pos=(rplan or {}).get("pos"))
             return True
 
         # Fire failed — clear cycle_active + context id
@@ -568,6 +631,8 @@ def _atomic_check_and_fire(config: dict) -> bool:
             state["consecutive_maintain_count"] = pre_consec_maintain
             state["build_cycle_count"]          = pre_build_count
             state["cold_start_grace"]           = False
+            if rot:
+                rot.restore(state, rot_snap)
         else:
             print("[IDLE-WATCH] Fire failed — skipped, no budget consumed.", flush=True)
         _write_ending("ended", cycle=pre_cycle_count + 1, context_id=None, type=cycle_type,
@@ -605,6 +670,38 @@ def _a0_post(path: str, payload: dict, timeout: int = 15) -> dict | None:
     except Exception as e:
         print(f"[IDLE-WATCH] {path} error: {e}", flush=True)
         return None
+
+
+_LAST_REFUSAL = None   # the reason last recorded; one "refused" row per distinct reason, for this process's life
+
+
+def _preview_plan() -> dict | None:
+    """The fire handler's plan for the cycle model, computed without creating anything. None if unreachable."""
+    data = _a0_post("/api/plugins/_exocortex/idle_cycle", {"action": "preview"}, timeout=10)
+    plan = (data or {}).get("plan")
+    return plan if isinstance(plan, dict) else None
+
+
+def _note_refusal(reason: str, preset=None) -> None:
+    global _LAST_REFUSAL
+    if reason == _LAST_REFUSAL:
+        return
+    _LAST_REFUSAL = reason
+    print(f"[IDLE-WATCH] Cycle REFUSED (no state changed): {reason}", flush=True)
+    _write_ending("refused", reason=reason, preset=preset)
+
+
+def _clear_refusal() -> None:
+    global _LAST_REFUSAL
+    if _LAST_REFUSAL is not None:
+        print("[IDLE-WATCH] Cycle model usable again; firing resumes.", flush=True)
+        _LAST_REFUSAL = None
+
+
+def _fire_cycle_reply(activation: str) -> dict | None:
+    """The fire call's whole reply (context_id, or a refusal with its plan), or None on transport failure."""
+    data = _a0_post("/api/plugins/_exocortex/idle_cycle", {"action": "fire", "message": activation}, timeout=30)
+    return data if isinstance(data, dict) else None
 
 
 def _fire_cycle(activation: str) -> str | None:
@@ -898,6 +995,85 @@ def _is_stale_cycle(state: dict, now: float) -> bool:
 
 
 _SYNTH_CONFIG_WARNED = None   # (synthesize_after_builds, explore_time_cap_cycles) last warned about, or None
+
+
+def _load_helper(path: str, name: str):
+    """The helper module, freshly loaded, or None (logged once per distinct failure)."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception as e:
+        key = (path, type(e).__name__, str(e)[:80])
+        if key not in _HELPER_WARNED:
+            _HELPER_WARNED.add(key)
+            print(f"[IDLE-WATCH] helper {os.path.basename(path)} failed to load ({type(e).__name__}: {e}); "
+                  f"using the built-in counter rotation", flush=True)
+        return None
+
+
+def _plan_rotation(state: dict, config: dict):
+    """(module, plan) from cycle_rotation, or (None, None) when the helper is unavailable. Never raises."""
+    rot = _load_helper(_ROTATION_HELPER, "exo_cycle_rotation")
+    if rot is None:
+        return None, None
+    try:
+        p = rot.plan(state, config)
+    except Exception as e:
+        print(f"[IDLE-WATCH] rotation plan failed ({type(e).__name__}: {e}); using the counter rotation", flush=True)
+        return None, None
+    if p.get("deviation"):
+        print(f"[IDLE-WATCH] ROTATION deviation: {p['deviation']}", flush=True)
+    if p.get("adopted"):
+        print(f"[IDLE-WATCH] ROTATION now {p.get('profile') or 'legacy counters'}"
+              f"{' ' + str(p.get('sequence')) if p.get('sequence') else ''}", flush=True)
+    return rot, p
+
+
+def _action_gate() -> dict:
+    """The action detector's decision for an ACTION slot: {fire: 'ACTION'|'BUILD', block, found, reason}."""
+    ad = _load_helper(_ACTION_HELPER, "exo_action_detector")
+    if ad is None:
+        return {"fire": "BUILD", "block": None, "found": None, "mod": None, "reason": "action detector unavailable"}
+    try:
+        found = ad.candidates()
+    except Exception as e:
+        return {"fire": "BUILD", "block": None, "found": None, "mod": ad,
+                "reason": "action detector error (%s: %s)" % (type(e).__name__, e)}
+    print(f"[ACTION-DETECT] {ad.summary(found)}", flush=True)
+    if not found["candidates"]:
+        return {"fire": "BUILD", "block": None, "found": found, "mod": ad,
+                "reason": "no untested synthesis page left to offer (%d have the section: %d with a verdict, "
+                          "%d offered %d+ times)" % (found["with_section"], found["with_verdict"], found["skipped"],
+                                                     getattr(ad, "SKIP_AFTER", 2))}
+    return {"fire": "ACTION", "block": ad.render(found), "found": found, "mod": ad, "reason": None}
+
+
+def _write_action_decision(gate: dict, cycle=None, context_id=None, fired=None, profile=None, pos=None) -> None:
+    """The ACTION slot's rows in state/action_offers.jsonl: the detector's memory and Fable's per-slot measurement
+    row (pipeline_measures requirement 2). The detector owns the format (record_fire()); without it, the `slot` row
+    inline (no candidates were offered then). Never raises."""
+    try:
+        mod = gate.get("mod")
+        if mod is not None and hasattr(mod, "record_fire"):
+            mod.record_fire(_ACTION_OFFERS, cycle=cycle, context_id=context_id, fired=fired, reason=gate.get("reason"),
+                            found=gate.get("found"), profile=profile, pos=pos)
+            return
+        os.makedirs(os.path.dirname(_ACTION_OFFERS), exist_ok=True)
+        with open(_ACTION_OFFERS, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"kind": "slot", "page_slug": None, "cycle": cycle, "context_id": context_id,
+                                 "at": _utc_now_iso(), "fired": fired, "reason": gate.get("reason"),
+                                 "profile": profile, "pos": pos}, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"[IDLE-WATCH] action_offers write FAILED: {e}", flush=True)
+
+
+def _inject_action(activation: str, block: str) -> str:
+    if _ACTION_ANCHOR in activation:
+        return activation.replace(_ACTION_ANCHOR, _ACTION_ANCHOR + "\n\n" + block, 1)
+    return block + "\n\n" + activation
 
 
 def _select_cycle_type(state: dict, config: dict) -> str:

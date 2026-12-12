@@ -22,6 +22,17 @@ reason, because a guard that fails open is the hole it was built to close. A leg
 that hits the closed guard costs one refused call and one log line; a wipe costs the store.
 
 Logs one line either way: [FORGET-GUARD] allowed|refused ... so docker logs carry the count and the query.
+
+2026-12-10: THIS GUARD HAD BEEN DARK SINCE THE A0 UPGRADE OF 2026-12-01 22:04Z. It worked on v2.9 (2026-09-15 07:54: refused
+22 of 23, then allowed 1 of 23; Fable/JOURNAL.md). The upgrade shipped one unified `memory` tool: a forget now arrives as
+tool_name="memory" with tool_args["action"]="forget" (MemoryTool.execute normalises the action: strip, lower, '-' to '_').
+The check here compared tool_name to "memory_forget" only, so every unified forget passed untouched. In ACTION cycle #1165
+(ctx OEGWciKq, ~20:5xZ) one such call, a ~55-word verbatim query at the default 0.7 threshold, deleted 3,120 memories.
+The legacy name "memory_forget" still resolves (MemoryTool._action fixes the action from the name), so BOTH forms are
+matched now. Two more defects fixed with it: DEFAULT_THRESHOLD was imported from tools/memory_load.py, a one-line alias
+that does not re-export it (ImportError, so the legacy form was refused for the wrong reason); and the dry run passed the
+filter to the cascade, while delete_documents_by_query cascades over the whole store (it calls
+_find_related_docs_by_ids(removed_ids) with no filter), so a filtered forget was under-counted.
 """
 import math
 
@@ -31,7 +42,20 @@ from helpers.errors import RepairableException
 CAP_FLOOR = 10          # never below this many on a store that can afford it, so cleanup stays possible
 CAP_FRACTION = 0.05     # never above this share of the store
 SAMPLE = 8              # matched entries quoted in the refusal, so she can see WHY the query is wide
-TOOL = "memory_forget"
+LEGACY_TOOL = "memory_forget"   # the old per-action tool name; A0 still resolves it, and it always forgets
+UNIFIED_TOOL = "memory"         # the v2.12+ tool; it forgets when its action normalises to "forget"
+ACTION = "forget"
+
+
+def is_forget_call(tool_name, tool_args) -> bool:
+    """True when A0 would run MemoryTool._forget for this call (plugins/_memory/tools/memory.py execute/_action)."""
+    name = str(tool_name or "")
+    if name == LEGACY_TOOL:
+        return True
+    if name != UNIFIED_TOOL:
+        return False
+    action = (tool_args or {}).get("action") if isinstance(tool_args, dict) else None
+    return str(action or "").strip().lower().replace("-", "_") == ACTION
 
 
 def cap_for(store_size: int) -> int:
@@ -72,7 +96,8 @@ async def dry_run(db, query: str, threshold: float, filter: str) -> dict:
     for d in exact or []:
         ids.add(str(d.metadata["id"]))
     n_exact = len(ids) - n_threshold
-    related = db._find_related_docs_by_ids(ids, filter) if ids else []   # the tool passes cascade=True
+    # The tool passes cascade=True, and delete_documents_by_query cascades with NO filter (whole store), so neither do we.
+    related = db._find_related_docs_by_ids(ids) if ids else []
     n_cascade = len({str(d.metadata["id"]) for d in related or []} - ids)
     sample = [_snippet(d) for d in list(hits)[:SAMPLE]]
     if len(sample) < SAMPLE:
@@ -86,14 +111,14 @@ async def dry_run(db, query: str, threshold: float, filter: str) -> dict:
 class MemoryForgetGuard(Extension):
 
     async def execute(self, tool_name: str = "", tool_args: dict | None = None, **kwargs) -> None:
-        if tool_name != TOOL:
+        if not is_forget_call(tool_name, tool_args):
             return
         args = tool_args or {}
         query = str(args.get("query") or "")
         filter_ = str(args.get("filter") or "")
         try:
             from plugins._memory.helpers.memory import Memory
-            from plugins._memory.tools.memory_load import DEFAULT_THRESHOLD
+            from plugins._memory.tools.memory import DEFAULT_THRESHOLD   # memory_load.py is an alias without it
             threshold = parse_threshold(args.get("threshold"), DEFAULT_THRESHOLD)
             db = await Memory.get(self.agent)
             counts = await dry_run(db, query, threshold, filter_)

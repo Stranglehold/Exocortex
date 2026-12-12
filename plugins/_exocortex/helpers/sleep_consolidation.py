@@ -620,6 +620,8 @@ def run_phase2_consolidation(session_id: str = "unknown") -> dict:
 
     for pattern in patterns:
         failing_tool = pattern["failing_tool"]
+        if not failing_tool or failing_tool == "unknown":
+            continue   # nothing to learn from a loop with no named tool (2026-12-10; see _50 _capture_anti_pattern)
         domain = pattern.get("domain", "unknown")
         consecutive = pattern.get("consecutive", 3)
 

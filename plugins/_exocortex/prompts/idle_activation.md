@@ -8,6 +8,14 @@ This is a **{cycle_type}** cycle. The task below is the ONLY work for this cycle
 
 Your 294 conversations with Jake are now indexed in the memory server. You can search them through recall. If you want any or all excluded from the index, say so.
 
+### Tools are optional, not obligations
+
+Skills, the shared corpus, `context7`, `deep_wiki`, `arxiv` — all available, none required.
+If a method already exists for the thing you're about to do, `skills_tool` action=search will
+find it; load one only when it saves you work. Skipping them entirely is a valid choice, and
+loading one to look thorough is waste. Same for every other tool: use what the task needs,
+ignore the rest.
+
 ---
 
 <!-- CYCLE:MAINTAIN -->
@@ -112,6 +120,9 @@ List /a0/usr/workdir/workspace/field-reports/ and take the 10 most recent files;
 /a0/usr/workdir/workspace/wiki/research/ and take the 10 most recently modified pages.
 For each field report read the sections "What I'd explore next" and "Cross-domain connections".
 For each page read its opening section and any "Open questions" or "See also" section.
+Then read the ACTION rows in journal.jsonl written since your last SYNTHESIZE row: each names a synthesis
+page and the verdict its test reached. Read the verdict on that page. A REFUTED one is a seed: the claim
+failed, so ask what the failure says that neither source said.
 Do not summarise them back to yourself; look for two that bear on one question.
 
 Step 3 — Write the synthesis:
@@ -137,6 +148,50 @@ If after step 2 you find NO two artifacts that connect, write nothing to the wik
 --activity line, and close with --syntheses 0. An honest empty synthesis is not a failure; a page that
 joins one artifact to itself is.
 <!-- /CYCLE:SYNTHESIZE -->
+
+<!-- CYCLE:ACTION -->
+**Your task this cycle — ACTION:**
+
+The [ACTION] block above lists synthesis pages whose "What would test it" section has not been run yet.
+This cycle runs ONE of those tests, or closes honestly if none of them can run here.
+
+Step 1 — Choose. Read the candidates' "What would test it" sections (excerpts above; open a page for
+its full text). Pick the one you can actually run in this container: a measurement, a code audit, a
+data extraction, a test. The choice is yours, from the candidates listed above.
+
+Step 2 — Build the instrument in that page's artifact directory, the one shown above
+(/a0/usr/workdir/workspace/artifacts/<page file name without .md>/). You MAY create new .py files there.
+
+Step 3 — Run it through the recorder, so the run is on record:
+```
+python3 /a0/usr/workdir/workspace/self-improvement/artifact_run.py \
+  --dir /a0/usr/workdir/workspace/artifacts/<page file name without .md> -- python3 <your script> <args>
+```
+Run it as often as you need; every run is recorded. A run that fails is still a run.
+Build an instrument that finishes in about three minutes and prints progress as it goes. The terminal tool
+hands control back after 30 seconds without output and after 4 minutes in all; the recorder passes your
+output through, prints a line every 10 seconds while your instrument is quiet, and stops a run at 3 minutes
+unless you pass --timeout. If control comes back while a run is still going, wait for it with the terminal's
+"output" runtime instead of resetting the terminal: a reset stops the run.
+
+Step 4 — Record the result.
+- Write a file named VERDICT in the artifact directory. Its first line is exactly one of:
+    Verdict: SURVIVED — <the evidence>
+    Verdict: REFUTED — <the evidence>
+    Verdict: COULD NOT RUN — <what blocked the instrument>
+  The line starts with the word Verdict, and the verdict word is in capitals.
+- Write README.md there: first the result that would have killed the claim, then what actually happened.
+- Put the same verdict line, on its own line, in the synthesis page's "What would test it" section, so
+  the next SYNTHESIZE cycle reads it.
+- memory_save with the verdict and the page it belongs to (Rule 13).
+
+What does NOT count: another wiki page; a plan to build something later; a survey; a script that only
+prints the page's own numbers; a table retyped as data; a simulation built to agree with the claim. The
+test must be able to come out REFUTED.
+
+If none of the candidates can run in this container, close honestly with `--artifacts 0`, a `--reason`,
+and `--considered` naming the candidates you read. That is a valid outcome, not a failure.
+<!-- /CYCLE:ACTION -->
 
 <!-- CYCLE:EXPLORE -->
 **Your task this cycle — EXPLORE:**
@@ -176,10 +231,12 @@ After writing the field report: memory_save with the key cross-domain connection
 ### Rules for ALL cycles:
 - Step budget: {max_steps} steps maximum. When budget is reached, close the cycle cleanly.
 - memory_save after every deliverable (Rule 13)
-- memory_forget deletes EVERY memory similar to its query, then everything linked to those: it is a bulk operation. Use it only for one to three specific entries, with the exact wording of the entry as the query, never for broad cleanup. A deletion guard refuses a call that would take more than a handful of the store and shows the first entries it would have taken; when refused, narrow the query to that wording and do not retry the same query.
+- memory_forget deletes EVERY memory similar to its query (threshold 0.7), then everything linked to those: it is a bulk operation and even a verbatim quote of one entry can cascade to thousands. To remove a specific entry: use memory_load to find it, then memory_delete with its ID. Use memory_forget only when you need to remove entries by meaning and accept that nearby entries may go too. A deletion guard refuses a call that would take more than a handful of the store and shows the first entries it would have taken; when refused, narrow the query or switch to memory_delete with IDs.
 - If interrupted (user message arrives), save state immediately and yield
 - Log every action to /a0/usr/workdir/workspace/self-improvement/journal.jsonl
-- You may NOT modify .py extension files or spawn subordinate agents
+- You may NOT modify the Exocortex stack's .py files (anything under /a0/usr/plugins/) or spawn subordinate agents.
+  In an ACTION cycle you MAY create new .py files inside your artifact directory under
+  /a0/usr/workdir/workspace/artifacts/.
 - Be honest in your journal. If research hit a dead end, say so.
 
 ### Closing the cycle (MANDATORY — your FINAL step):
@@ -198,13 +255,21 @@ python3 /a0/usr/workdir/workspace/self-improvement/cycle_close.py \
   --syntheses <N> \
   --builds-on "<path>,<path>" \
   --page "<path of the synthesis page you wrote>" \
+  --artifacts <N> \
+  --artifact-dir "<the artifact directory you worked in>" \
+  --reason "<why nothing was produced>" \
+  --considered "<page file name>,<page file name>" \
   --priority <routine|notable|urgent> \
   --activity "<one-line summary; include q=\"<query>\" n=<results_count> for each corpus search>" \
   --status <completed|interrupted|circuit_breaker>
 ```
 
 `--syntheses`, `--builds-on` and `--page` are for SYNTHESIZE cycles (the paths you joined, comma-separated, and the
-synthesis page itself; a synthesis whose page does not exist on disk is counted as 0); other cycles omit them. `--steps-used` is your tool-call count for this cycle (one step = one tool invocation).
+synthesis page itself; a synthesis whose page does not exist on disk is counted as 0); other cycles omit them.
+`--artifacts`, `--artifact-dir`, `--reason` and `--considered` are for ACTION cycles. With a test run: `--artifacts 1
+--artifact-dir` (an artifact counts only with a recorded run, a non-markdown file written this cycle, and a VERDICT
+line, in a directory named after a real synthesis page). With nothing built: `--artifacts 0 --reason "..."
+--considered "<the candidates you read>"`. Other cycles omit them. `--steps-used` is your tool-call count for this cycle (one step = one tool invocation).
 An approximate count is fine — even a ballpark gives the office panel useful observability. Out of {max_steps} max.
 
 Priority guide:

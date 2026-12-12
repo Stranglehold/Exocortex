@@ -13,7 +13,8 @@ content page, and index.md listed 17 DRAFT entries.
 
 FALLBACK CHAIN (spec, Layer 1 and Layer 2)
   1. unanswered question  -> [QUEUE] with the FIRST unanswered question (file order; no prioritisation, by spec)
-  2. else a DRAFT page    -> [QUEUE] with the FIRST DRAFT entry in wiki/index.md whose file exists
+  2. else a DRAFT page    -> [QUEUE] with the FIRST DRAFT entry in wiki/index.md whose file exists and that has not
+                             rotated out (DRAFTS ROTATE TOO, below)
   3. else                 -> [ANALYZE] (cross-cutting analysis of existing pages, spec text verbatim)
 
 RULES (each one is tested in Kestrel/studies/2026-12-02-build-queue/test_queue_detector.py)
@@ -52,8 +53,21 @@ ANSWERED IN PLACE (Opus's ruling, 2026-12-02 ~21:0xZ, option (a) with OR)
   context_id None) is matched through idle_watch's `fired` event for the same cycle number, and only if the row is
   timestamped after that fire, so a June row that reused the number cannot match.
 
+DRAFTS ROTATE TOO (Opus's cleanup plan step 0, 2026-12-10; authorised by Jake, deployed on his word)
+  The 12-02 spec offered "First: {draft_title}" with no skip, and deepening never clears a DRAFT mark, so once the
+  questions ran out (12-06 23:25Z) every BUILD fall-through offered the same page: 66 of 104 BUILDs since #991 went to
+  wiki/synthesis/2026-09-22_partition-saturation-diagnostic-cross-substrate.md, which grew from ~500 lines to 5,408
+  (Kestrel/studies/2026-12-10-cleanup-inputs). The same rule as questions now applies to drafts, per PAGE: a draft
+  offered SKIP_AFTER times in COMPLETED cycles rotates out and the next DRAFT line in index.md is offered. Each
+  rotation is recorded once (`draft_skip`). Draft offers are their own events (`draft_offer`, keyed by `page`, never
+  `stem`), so a page that is both a question source and a draft never spends one count on the other. When every
+  draft has rotated out, the chain falls through to ANALYZE. Draft offers before this change were never recorded, so
+  every draft starts at zero.
+  Every offer row carries `kind` ("question" | "draft"), for Fable's pipeline_measures M1 (2026-12-10).
+
 No LLM calls. find() reads files only; record() appends to the offers log.
 """
+import hashlib
 import json
 import os
 import re
@@ -274,6 +288,24 @@ def load_offers(path: str = OFFERS, endings_path: str = ENDINGS):
     return offers, skipped
 
 
+def load_draft_offers(path: str = OFFERS, endings_path: str = ENDINGS):
+    """(offers per draft page that belong to COMPLETED cycles, pages already recorded as rotated out). The same
+    counting rule as load_offers(), over the draft events only."""
+    offers, skipped = Counter(), set()
+    if not os.path.exists(path):
+        return offers, skipped
+    done = completed_contexts(endings_path)
+    for ev in _jsonl(path):
+        page = ev.get("page")
+        if not page:
+            continue
+        if ev.get("event") == "draft_offer" and ev.get("context_id") in done:
+            offers[page] += 1
+        elif ev.get("event") == "draft_skip":
+            skipped.add(page)
+    return offers, skipped
+
+
 def find(candidates_path: str = CANDIDATES, wiki_dir: str = WIKI, index_path: str = INDEX,
          offers_path: str = OFFERS, endings_path: str = ENDINGS, journal_path: str = JOURNAL) -> dict:
     open_rows = unanswered(load_candidates(candidates_path), content_pages(wiki_dir))
@@ -292,9 +324,69 @@ def find(candidates_path: str = CANDIDATES, wiki_dir: str = WIKI, index_path: st
     if offerable:
         return {"kind": "question", "n": len(offerable), "first": offerable[0], **skips}
     pending = drafts(index_path, wiki_dir)
-    if pending:
-        return {"kind": "draft", "n": len(pending), "first": pending[0], **skips}
+    d_offers, d_already = load_draft_offers(offers_path, endings_path)
+    d_offerable = [d for d in pending if d_offers[d[1]] < SKIP_AFTER]
+    d_stuck = [d for d in pending if d_offers[d[1]] >= SKIP_AFTER]
+    skips["draft_skipped"] = len(d_stuck)
+    skips["newly_skipped_drafts"] = [(rel, title, d_offers[rel]) for title, rel in d_stuck if rel not in d_already]
+    if d_offerable:
+        return {"kind": "draft", "n": len(d_offerable), "first": d_offerable[0], **skips}
     return {"kind": "analyze", "n": 0, "first": None, **skips}
+
+
+def qid(stem: str, question: str) -> str:
+    """Stable id for one queue question: the detector's own source normalisation (stem_of) plus the stripped question.
+    No id field exists in the candidates file, so the id is derived; one duplicate question collapses to one id."""
+    return hashlib.sha1(("%s\n%s" % (stem, question)).encode("utf-8")).hexdigest()[:12]
+
+
+def snapshot(candidates_path: str = CANDIDATES, wiki_dir: str = WIKI, index_path: str = INDEX,
+             offers_path: str = OFFERS, endings_path: str = ENDINGS, journal_path: str = JOURNAL) -> dict:
+    """READ-ONLY: every queue row with the status find() derives for it, for the Office pane.
+
+    The same functions as find(), in the same order, so the pane shows the detector's answer rather than a second
+    opinion. Closure and skip are PER SOURCE (a synthesis answers its own questions together; a source offered
+    SKIP_AFTER times in completed cycles is skipped with all its questions); ids are per question. Statuses:
+      answered_citation  another content page cites the source
+      duplicate          the same question appeared earlier in the file (find() offers it once)
+      answered_cycle     an offered cycle for this source closed with pages_deepened >= 1
+      skipped            offered SKIP_AFTER or more times in completed cycles, unanswered
+      open               offerable; `next` marks the one find() will offer at the next BUILD fire
+    """
+    rows = load_candidates(candidates_path)
+    pages = content_pages(wiki_dir)
+    cited = {}
+    for stem in {r["_stem"] for r in rows}:
+        cited[stem] = any(stem in text for page, texts in pages.items() if page != stem for text in texts)
+    worked = deepened_contexts(journal_path, endings_path)
+    by_cycle = {stem for stem, cids in offered_contexts(offers_path).items() if cids & worked}
+    offers, _already = load_offers(offers_path, endings_path)
+    finding = find(candidates_path, wiki_dir, index_path, offers_path, endings_path, journal_path)
+    nxt = finding["first"] if finding["kind"] == "question" else None
+    next_id = qid(nxt["_stem"], nxt["question"]) if nxt else None
+    out, seen, ids = [], set(), set()
+    for r in rows:
+        stem, q = r["_stem"], r["question"]
+        i = qid(stem, q)
+        if i in ids:
+            status = "duplicate"  # display only: the same source+question again (find() never offers it twice)
+        elif cited[stem]:
+            status = "answered_citation"
+        elif q in seen:
+            status = "duplicate"
+        else:
+            seen.add(q)
+            if stem in by_cycle:
+                status = "answered_cycle"
+            elif offers[stem] >= SKIP_AFTER:
+                status = "skipped"
+            else:
+                status = "open"
+        ids.add(i)
+        out.append({"id": i, "question": q, "source": r.get("source"), "stem": stem, "status": status,
+                    "offers": offers[stem], "next": i == next_id})
+    return {"rows": out, "kind": finding["kind"], "next_id": next_id, "skip_after": SKIP_AFTER,
+            "unit": "source", "n_open": sum(1 for x in out if x["status"] == "open")}
 
 
 def record(finding: dict, path: str = OFFERS, context_id: str | None = None) -> None:
@@ -302,10 +394,16 @@ def record(finding: dict, path: str = OFFERS, context_id: str | None = None) -> 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     events = [{"event": "skip", "at": now, "stem": stem, "source": src, "offers": n}
               for stem, src, n in finding.get("newly_skipped", [])]
+    events += [{"event": "draft_skip", "at": now, "page": rel, "title": title, "offers": n}
+               for rel, title, n in finding.get("newly_skipped_drafts", [])]
     if finding["kind"] == "question":
         first = finding["first"]
-        events.append({"event": "offer", "at": now, "context_id": context_id, "stem": first["_stem"],
-                       "source": first.get("source"), "question": first["question"]})
+        events.append({"event": "offer", "kind": "question", "at": now, "context_id": context_id,
+                       "stem": first["_stem"], "source": first.get("source"), "question": first["question"]})
+    elif finding["kind"] == "draft":
+        title, rel = finding["first"]
+        events.append({"event": "draft_offer", "kind": "draft", "at": now, "context_id": context_id, "page": rel,
+                       "title": title})
     if not events:
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -340,6 +438,11 @@ def summary(finding: dict) -> str:
     kind, n, first = finding["kind"], finding["n"], finding["first"]
     tail = (f" skipped_sources={finding.get('skipped_sources', 0)}"
             f" answered_by_cycle={finding.get('answered_by_cycle', 0)}")
+    if finding.get("draft_skipped"):
+        tail += f" draft_skipped={finding['draft_skipped']}"
+    newly = [rel for rel, _title, _n in finding.get("newly_skipped_drafts", [])]
+    if newly:
+        tail += " draft_rotated_out=" + ",".join("wiki/" + rel for rel in newly)
     if kind == "question":
         return f"finding=question n={n} source={first.get('source')}" + tail
     if kind == "draft":

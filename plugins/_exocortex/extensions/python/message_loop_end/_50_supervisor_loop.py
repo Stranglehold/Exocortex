@@ -502,6 +502,10 @@ class SupervisorLoop(Extension):
                     flush=True,
                 )
 
+            # The loop's tool, read BEFORE the update: on the poll where the loop resolves, _update_loop_state
+            # clears LOOP_TOOL_KEY, so Tier 4 below used to read None and record every capture as 'unknown'
+            # (all of them, 07-09 onward; Kestrel/studies/2026-12-10-cycle-pipeline).
+            prev_loop_tool = state.get(LOOP_TOOL_KEY)
             new_loop_tier, old_loop_tier = _update_loop_state(
                 self.agent, state, consecutive, failing_tool, thresholds, ctx,
                 diversity_threshold=diversity_thresh
@@ -518,7 +522,7 @@ class SupervisorLoop(Extension):
                     bst_store = getattr(self.agent, "_bst_store", {}) or {}
                     compound_sig = bst_store.get("_compound_sig", "unknown")
                     domain = compound_sig.split("+")[0]  # primary domain only
-                    _capture_anti_pattern(self.agent, state, domain)
+                    _capture_anti_pattern(self.agent, state, domain, failing_tool=prev_loop_tool)
                 except Exception:
                     pass
 
@@ -1701,16 +1705,25 @@ def _process_episode_buffer(agent, profile_store):
         pass
 
 
-def _capture_anti_pattern(agent, state: dict, domain: str):
+def _capture_anti_pattern(agent, state: dict, domain: str, failing_tool=None):
     """
     Tier 4: Capture loop-and-recovery as an anti-pattern entry in procedural memory.
     Called when a loop episode resolves (consecutive failures drop below WARN_THRESHOLD).
     Writes to /a0/usr/Exocortex/procedural_memory/ for cross-session prevention.
+
+    failing_tool is the loop's tool as it stood BEFORE the resolving update (the caller reads it). With no tool there
+    is nothing to learn, so nothing is written: an 'unknown' anti-pattern is a record of the missing field, and sleep
+    Phase 5 carries it on into AgentEvolver's experiences. The peak count is per loop, so it is cleared here.
     """
+    peak = state.pop("loop_peak_consecutive", None)
+    failing_tool = failing_tool or state.get(LOOP_TOOL_KEY)
+    if not failing_tool or failing_tool == "unknown":
+        print(f"[SUPERVISOR] Tier 4 capture skipped: no failing tool recorded for this loop (domain={domain})",
+              flush=True)
+        return
     try:
         from procedural_memory_api import ProceduralMemory
-        failing_tool = state.get(LOOP_TOOL_KEY) or "unknown"
-        consecutive = state.get("loop_peak_consecutive", 3)
+        consecutive = peak or 3
 
         pre_action_check = (
             f"Before calling '{failing_tool}' for {domain} tasks: "
