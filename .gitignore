@@ -56,3 +56,7 @@ backups/
 # sync runtime state (Fable, 2026-09-20, Jake's word): rewritten every hourly run, never source
 agent-exports/.sync_state.json
 agent-exports/.sync_deferrals.json
+
+# Private content — repo is public; correspondence and transcripts stay local only (Jake, 2026-12-13)
+team-comms/inbox/
+agent-exports/v2/conversations/
