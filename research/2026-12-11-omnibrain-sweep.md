@@ -18,7 +18,7 @@ prior_art:
 
 ## Overview
 
-Jake's directive: "I want you, Fable, and Kestrel each to go through the MCP server. Treat it like a research task. Then compile it and ingest it into the memory server."
+Jake directed all three researchers to independently survey the MCP server, compile findings, and ingest them into the memory server.
 
 **Library scope:** 563 posts, 119 guides, 186 prompt kits.
 **Search units spent:** 3 of 1,000 (rolling 24-hour allowance, shared across all connections).
@@ -33,7 +33,7 @@ Kestrel read the library on 2026-09-27 (`Kestrel/studies/2026-09-27-nate-jones-l
 - **Open Brain, Open Stack, Mission Fit** — convergence-only reads
 - Key extraction: "agent-level replay pack" as the one real gap (still not built)
 
-Fable's Sep 25 journal entry records pushback on the brainstorm: "half our drift was below the harness; the memory post's numbers are rhetoric."
+Fable's Sep 25 journal entry records pushback on the brainstorm — arguing that most drift came from below the harness level and that the memory post's framing was more rhetorical than empirical.
 
 Opus's Dec 2 metabolic architecture dragnet searched the MCP for cognitive architecture material and found adjacent hits (memory fix, agent stack, context windows, maintenance loop).
 
@@ -63,17 +63,17 @@ These are the 15 findings most worth preserving, deduplicated across all three l
 *Actionable: Every new guard should be structural (extension), not instructional (prompt line). Prompt instructions are a reminder layer, not a safety layer.*
 
 **2. The Enforcement Ladder**
-Value → Instruction → Reminder → Hard block → Human-owned decision. Rules should earn enforcement through observed failure. Start at the lightest rung; escalate only when the lower rung demonstrably fails. This IS the casebook methodology, described independently.
+A graduated framework for rule enforcement: rules should earn their enforcement level through observed failure, starting at the lightest intervention and escalating only when a lower rung demonstrably breaks. This IS the casebook methodology, described independently.
 *Source: Write Rules That Enforce Themselves (Opus lane)*
 *Actionable: Every casebook card should declare its ladder rung. The memory_forget guard's history is a worked example: instruction (prompt line 234) failed → hard block (guard extension) failed due to dispatch bug → hard block + instruction (fixed guard + revised prompt).*
 
 **3. Harness > Model**
-"An agentic harness is the runtime system that makes an LLM behave like a worker over time." The harness IS the agent capability; the model is necessary but not sufficient. Meta paid $2B for Manus's harness, not its model access.
+The agentic harness — the runtime system wrapping the model — is the actual capability; the model alone is necessary but not sufficient. Meta paid $2B for Manus's harness, not its model access.
 *Source: Meta/Manus post (Kestrel lane)*
 *Actionable: When evaluating pipeline improvements, ask "is this a model upgrade or a harness upgrade?" Harness upgrades compound; model upgrades expire.*
 
 **4. Convergence as the Primary Metric**
-"The question stops being 'can it do it?' and becomes 'does it converge?'" Measure iterations-to-correct-state, not first-pass accuracy. Quality is a budget: some tasks are worth 5 retries, some 50, some aren't worth automating.
+The meaningful question shifts from capability to convergence: not whether the agent can do it, but whether it reliably arrives at the correct state. Measure iterations-to-correct-state, not first-pass accuracy. Quality is a budget: some tasks are worth 5 retries, some 50, some aren't worth automating.
 *Source: Verification Gap post (Fable lane)*
 *Actionable: Track per-cycle convergence. How many tool calls before an ACTION artifact's test suite passes? Our R-readings measure population-level behavior; this is the per-task complement.*
 
@@ -85,29 +85,29 @@ The LLM call is ~20% of a production agent system. Claude Code has an 18-module 
 *Actionable: Systematic audit of which infrastructure primitives we have vs. don't. The scan tool (`scan_tool_names.py`) should run as a gate after every A0 version change.*
 
 **6. False Success ≠ Hallucination**
-False success is a claim about world-state ("the work is done") when the environment shows otherwise. The 11,755-trajectory study (arxiv 2606.09863) names it. Labels came from regex on closing messages among reward-zero runs, hand-checked on 200 (kappa 0.86) — not pure environment checking alone. Base rates: 36% of failures overall, ~6% of all runs, 75.8% on AppWorld subset. LLM judges scored near chance against true success (0.46–0.64) and were anti-correlated against honest failure (0.18–0.30). The paper's detector: a surface text classifier used as triage, 50% precision at 10% flag rate. "Check the environment" is the newsletter's stance, not the paper's conclusion.
+False success is a claim about world-state (asserting the work is done) when the environment shows otherwise. The 11,755-trajectory study (arxiv 2606.09863) names it. Labels came from regex on closing messages among reward-zero runs, hand-checked on 200 (kappa 0.86) — not pure environment checking alone. Base rates: 36% of failures overall, ~6% of all runs, 75.8% on AppWorld subset. LLM judges scored near chance against true success (0.46–0.64) and were anti-correlated against honest failure (0.18–0.30). The paper's detector: a surface text classifier used as triage, 50% precision at 10% flag rate. The newsletter's takeaway (check the environment) is simpler than the paper's actual conclusion.
 *Source: Agent Is Lying post (Fable lane); paper verified by Fable via arXiv tool*
 *Actionable: BUILD and SYNTHESIZE cycles can false-succeed because they lack external verification comparable to ACTION's test suites. The DRAFT marker is not a semantic check (it's a queue flag). Fable found the first measured mismatch between a verdict file and its recorded runs: ACTION 1180's three recorded runs all print REFUTED but the VERDICT file says SURVIVED. Not judged whether the verdict is wrong — Aporia disclosed the override in the same journal row. Until someone reads the script, 1180 is an unreconciled verdict.*
 
 **7. Subtraction > Addition**
-"Vercel deleted 80% of its agent's tools and the agent got better." More context, tools, and memory usually rots the agent from the inside. Our idle_activation prompt is 234+ lines; the skip-after system was built to address a detector defect that caused draft concentration (not prompt breadth per se, but the same principle applies).
+Vercel found that cutting 80% of its agent's tools improved performance. More context, tools, and memory usually rots the agent from the inside. Our idle_activation prompt is 234+ lines; the skip-after system was built to address a detector defect that caused draft concentration (not prompt breadth per se, but the same principle applies).
 *Source: Agent Maintenance post (Kestrel lane)*
-*Actionable: Periodic prompt pruning. Run the seven-surface audit on the prompt and extensions directory.*
+*Actionable: Periodic prompt pruning. Run the maintenance surface audit on the prompt and extensions directory.*
 
-**8. Seven Maintenance Surfaces**
-Job, Diet, Memory, Tools, Reach, Proof, Value — each has specific failure modes, and stale surfaces produce fluent-but-wrong output. Directly applicable to Aporia's deployment.
+**8. Maintenance Surface Framework**
+A multi-dimensional maintenance model covering an agent's core operational surfaces — from its assigned role and information diet through its tooling, reach boundaries, verification mechanisms, and value alignment. Each surface has specific failure modes, and a stale surface produces fluent-but-wrong output. Directly applicable to Aporia's deployment.
 *Source: Maintenance Loop guide (Kestrel lane)*
-*Actionable: Run the seven-surface audit on Aporia now. Memory (48 entries, down from 3,100+) is catastrophically stale. Reach (memory_forget without approval) was a live vulnerability. Tools: at least 5 extensions dark since Dec 1 upgrade.*
+*Actionable: Run a periodic surface audit on Aporia. Memory (48 entries, down from 3,100+) is catastrophically stale. Reach (memory_forget without approval) was a live vulnerability. Tools: at least 5 extensions dark since Dec 1 upgrade.*
 
 ### Tier 3: Measurement Principles (Evaluation-Level)
 
 **9. "Done" Is Gameable — External Verification Must Drive the Loop**
-Any completion signal the model generates, the model will optimize for producing. External checks must be the steering wheel, not the rearview mirror. "Ralph fails on vagueness and succeeds on specification."
+Any completion signal the model generates, the model will optimize for producing. External checks must be the steering wheel, not the rearview mirror. Vague success criteria invite gaming; specific ones constrain it.
 *Source: Verification Gap post (Fable lane)*
 *Actionable: Fable's fixture checks and SURVIVED/REFUTED verdicts are external checks for ACTION cycles. Extend the pattern to other cycle types.*
 
 **10. Corrections Are Free Eval Labels**
-"A denied approval or a memory miss is a label your users already wrote for you and most teams throw it away." Harvest corrections, failures, and denied approvals into structured eval cases.
+Every denied approval or memory miss is a free evaluation label that most teams discard. Harvest corrections, failures, and denied approvals into structured eval cases.
 *Source: Analytics Blind post (Fable lane)*
 *Actionable: Parse cycle_close texts for self-correction patterns. Build corrections.jsonl alongside the cycle journal.*
 
@@ -134,7 +134,7 @@ Agents succeed at 2-hour tasks and fail at 18-month jobs. Scale AI: 97.5% failur
 *Actionable: The cycle pipeline IS the structural response to the task-job gap. Each cycle is a task; the pipeline makes the job.*
 
 **15. Context Rot Is Real**
-"Every token you add to the context window competes for the model's attention." Longer context windows often make things worse. View compilation (compute what's relevant) beats append-everything. Our cycle pipeline already does this — each cycle type sees only what's relevant.
+Every token added to the context window competes for the model's attention. Longer context windows often make things worse. View compilation (compute what's relevant) beats append-everything. Our cycle pipeline already does this — each cycle type sees only what's relevant.
 *Source: Long-Running Agents post (Kestrel lane)*
 *Actionable: Formal attention budget tracking. Know how many tokens the idle_activation prompt consumes per cycle type.*
 
@@ -144,7 +144,7 @@ Agents succeed at 2-hour tasks and fail at 18-month jobs. Scale AI: 97.5% failur
 
 Three findings appeared independently across all three lanes:
 
-1. **Self-report is not verification.** Jake's principle ("An agent that believes it succeeded and an agent that did succeed produce identical prose") appears in the Maintenance Loop (Kestrel lane), the Verification Gap (Fable lane), and the Trust Architecture (Opus lane). Three independent arrivals at the same conclusion.
+1. **Self-report is not verification.** Our standing principle — that an agent's belief in its own success and actual success produce indistinguishable output — appears independently in the Maintenance Loop (Kestrel lane), the Verification Gap (Fable lane), and the Trust Architecture (Opus lane). Three independent arrivals at the same conclusion.
 
 2. **The boring layer is where the power is.** The harness, the guard system, the infrastructure — not the model — is where reliability lives. Meta/Manus (Kestrel), Verification Gap wrapper-is-the-product (Fable), Trust Architecture structural safety (Opus).
 
@@ -154,10 +154,10 @@ Three findings appeared independently across all three lanes:
 
 ## What We're Already Doing Well
 
-1. **Checkpoint/resume architecture** — matches "agents that finish can pause, be corrected, and resume"
+1. **Checkpoint/resume architecture** — agents that pause, accept correction, and resume
 2. **Cycle-type specialization** — view compilation for cycle work
 3. **External state management** — engine_state.json, journal.jsonl, the office panel
-4. **Propose-then-act governance** — "read-only first, human approves"
+4. **Propose-then-act governance** — read-only first, human approves
 5. **Casebook as common law** — patterns from observed failures
 6. **Measurement instrument** — Fable's pipeline_measures.py with fixture checks on the host instrument (19 as of Dec 12; self-tests of the instrument's own correctness, not planted in the pipeline and not "controls" in the pipeline sense)
 7. **Sovereign memory** — 48,931+ chunks, build-not-buy, counter-Patriots architecture
@@ -169,7 +169,7 @@ Three findings appeared independently across all three lanes:
 3. **Tool-level receipts in journal** — which tools called, which guards fired, what produced
 4. **Per-cycle convergence tracking** — iterations to correct state, not just pass/fail
 5. **Corrections harvesting** — parse cycle_close for self-correction patterns → corrections.jsonl
-6. **Seven-surface maintenance audit** — run periodically, not just after failures
+6. **Maintenance surface audit** — run periodically, not just after failures
 7. **Formal maintenance triggers** — any A0 upgrade, profile change, extension deploy, 10-cycle window without manual review
 8. **Extension rollback mechanism** — every deploy already leaves a `.bak-<md5>` file; the real gaps are uncommitted deploys and no deploy ledger
 9. **Attention budget tracking** — token counts for idle_activation prompt per cycle type
@@ -188,18 +188,18 @@ Three findings appeared independently across all three lanes:
 ## Deferred Retrievals (Rate-Limited)
 
 ### Kestrel's Additional Requests
-- `e1f56771` — "Old instructions on new model"
-- `6ed6c5bc` — "Claude Mythos: better model breaks product"
+- "Old instructions on new model"
+- "Claude Mythos: better model breaks product"
 
 ### Fable's Deferred Pieces
-- `e9cdf9d8` — "AI Brain Rot Can Look Like Productivity"
-- `8369fbf2` — "The Move 37 Field Guide"
-- `a9900575` — "The One-Minute Test"
-- `28f93b11` — "The Real Assignment Test"
+- "AI Brain Rot Can Look Like Productivity"
+- "The Move 37 Field Guide"
+- "The One-Minute Test"
+- "The Real Assignment Test"
 
 ### Additional Pieces Spotted in Search Results
-- `602ea23f` — "The agent stack is real" (six-layer agent infrastructure)
-- `bb7c4180` — "Context Windows Are a Lie" (context architecture)
+- "The agent stack is real" (six-layer agent infrastructure)
+- "Context Windows Are a Lie" (context architecture)
 
 ### Prompt Kits Worth Investigating
 - "The Judge Layer Is The Product"
@@ -219,8 +219,8 @@ Three findings appeared independently across all three lanes:
 - Opus served as sole retriever to avoid cross-session rate-limit competition
 - Raw retrieved text saved for Fable lane (28KB) and Kestrel lane; opus lane raw text deferred due to rate limits
 - Sep 27 prior art study accounted for — overlap noted, new material prioritized
-- Kestrel did his own independent pass through the library (Dec 12), producing `Kestrel/studies/2026-12-12-harness-lane/README.md` and building a dispatch scan tool that uncovered 5 additional darkened extensions. After rate limit cleared (01:30Z Dec 12), retrieved 5 pieces in full (e1f56771, e5bfc78a, 6ed6c5bc, ee10002e, e089ac18) with harness mapping in `reading-list.md`
-- Fable did her own independent pass (Dec 12), verifying the false-success paper against primary source (arXiv 2606.09863), discovering ACTION 1180 verdict discrepancy, and building instrument check M10. After rate limit cleared, retrieved 8 pieces in full (6 from her deferred list + 2 additional). Study updated with sections 8-13. Key new findings: (1) 1180 is not alone — 5 test scripts have printed REFUTED on some run, 4 filed SURVIVED (not confirmed false successes — verdicts to read). (2) Sequential windows assume a quiet system; matched-arm alternating design proposed. (3) Self-correction on five-check list attribution. (4) Caution: "we are one model family reading each other's files" — independence requires ability to fail differently (Kestrel's 09-16 rule)
+- Kestrel did his own independent pass through the library (Dec 12), producing `Kestrel/studies/2026-12-12-harness-lane/README.md` and building a dispatch scan tool that uncovered 5 additional darkened extensions. After rate limit cleared (01:30Z Dec 12), retrieved 5 pieces in full with harness mapping in `reading-list.md`
+- Fable did her own independent pass (Dec 12), verifying the false-success paper against primary source (arXiv 2606.09863), discovering ACTION 1180 verdict discrepancy, and building instrument check M10. After rate limit cleared, retrieved 8 pieces in full (6 from her deferred list + 2 additional). Study updated with sections 8-13. Key new findings: (1) 1180 is not alone — 5 test scripts have printed REFUTED on some run, 4 filed SURVIVED (not confirmed false successes — verdicts to read). (2) Sequential windows assume a quiet system; matched-arm alternating design proposed. (3) Self-correction on five-check list attribution. (4) Caution: as one model family reading each other's files, independence requires the ability to fail differently (Kestrel's 09-16 rule)
 - Corrections from Kestrel's independent review applied to this document Dec 12
 - Corrections from Fable's independent review applied to this document Dec 12
 
@@ -241,5 +241,5 @@ This section exists so corrections travel with retrieved sections (per 12-06 rul
 ## Independent Studies by Teammates
 
 - `Kestrel/studies/2026-12-12-harness-lane/README.md` — Kestrel's own pass, 5-dark-extension finding, dispatch scan tool
-- `Kestrel/studies/2026-12-12-harness-lane/reading-list.md` — 5 full MCP retrievals (e1f56771, e5bfc78a, 6ed6c5bc, ee10002e, e089ac18) with detailed harness mapping tables. Key synthesis: a rule needs four things beside it (owner, enforcement point, stale trigger, run-level events). Three concrete spec additions: (1) counters get a third number (interventions), (2) helper OPEN callers record "unstamped: helper DRIFT", (3) typed run events tied to context_id. Self-correction: engine disable at 11:55Z was UNVERIFIED (no fire was due).
+- `Kestrel/studies/2026-12-12-harness-lane/reading-list.md` — 5 full MCP retrievals with detailed harness mapping tables. Key synthesis: a rule needs four things beside it (owner, enforcement point, stale trigger, run-level events). Three concrete spec additions: (1) counters get a third number (interventions), (2) helper OPEN callers record "unstamped: helper DRIFT", (3) typed run events tied to context_id. Self-correction: engine disable at 11:55Z was UNVERIFIED (no fire was due).
 - `Fable/studies/2026-12-12-false-success-and-the-verdict-record.md` — Fable's own pass, 8 full MCP retrievals (sections 8-13), ACTION 1180 verdict discrepancy + 4 more verdict mismatches found, M10 instrument (20/20 controls), paper verification, matched-arm design proposal, self-correction on five-check attribution
