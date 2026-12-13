@@ -1,10 +1,12 @@
 <!--
   EXO·OPS inner content component (loaded by the thin surface-panel wrapper via
-  <x-component path="/plugins/exocortex/webui/exo-ops-content.html">).
-  v1.20 canvas contract: x-data lives HERE (on a div inside the nested
+  <x-component path="/plugins/_exocortex/webui/exo-ops-content.html">).
+  v1.30 canvas contract: x-data lives HERE (on a div inside the nested
   x-component), NOT on the .right-canvas-surface-panel root — putting x-data on
   the surface-panel root collapses it to 0x0 and lets content escape the box.
   Mirrors the working Intelligence panel structure.
+
+  v1.30 adds: model preset selector (Opus, Dec 6 2026).
 -->
 <div class="xops" x-data>
 <style>
@@ -94,6 +96,33 @@
 .xops-empty { text-align:center; padding:30px 6px; color:var(--faint); font-size:11px; line-height:1.5; }
 .xops-err { text-align:center; padding:16px 6px; color:var(--crit); font-size:10.5px; line-height:1.5; }
 .xops-note { font-size:8px; color:var(--faint); letter-spacing:.08em; text-align:center; padding-top:2px; }
+
+/* ── preset selector ──────────────────────────────── */
+.xops-preset-card { border:1px solid var(--line-b); background:var(--raised); box-shadow:inset 0 1px 0 var(--edge-hi); padding:12px; display:flex; flex-direction:column; gap:8px; border-radius:4px; }
+.xops-preset-head { display:flex; align-items:center; gap:8px; }
+.xops-preset-head .ico { font-size:15px; line-height:1; }
+.xops-preset-head .label { font-family:var(--read); font-size:12.5px; font-weight:700; letter-spacing:.12em; color:var(--accent-2); }
+.xops-preset-head .cur { font-family:var(--mono); font-size:10px; color:var(--good); margin-left:auto; letter-spacing:.06em; }
+.xops-preset-list { display:flex; flex-direction:column; gap:4px; }
+.xops-pi { display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid var(--line); background:var(--raised-2); cursor:pointer; transition:.15s; border-radius:3px; }
+.xops-pi:hover { border-color:var(--line-b); }
+.xops-pi.active { border-color:rgba(70,232,176,.45); background:rgba(70,232,176,.06); }
+.xops-pi.selected { border-color:var(--accent); background:rgba(39,182,255,.08); }
+.xops-pi.disabled { opacity:.4; cursor:not-allowed; }
+.xops-pi .radio { width:10px; height:10px; border-radius:50%; border:1.5px solid var(--faint); flex-shrink:0; transition:.15s; }
+.xops-pi.active .radio { border-color:var(--good); background:var(--good); box-shadow:0 0 5px rgba(70,232,176,.4); }
+.xops-pi.selected .radio { border-color:var(--accent); background:var(--accent); box-shadow:0 0 5px rgba(39,182,255,.4); }
+.xops-pi .pname { font-family:var(--mono); font-size:11px; color:var(--ink); flex:1; }
+.xops-pi .pmeta { font-size:8.5px; color:var(--faint); text-align:right; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.xops-pi .pwarn { font-size:8px; color:var(--warn); margin-left:4px; }
+.xops-preset-info { font-size:9px; color:var(--dim); line-height:1.5; padding:4px 0; }
+.xops-preset-info .ep { color:var(--faint); }
+.xops-preset-actions { display:flex; gap:6px; align-items:center; }
+.xops-preset-actions .scope { font-size:8px; color:var(--warn); letter-spacing:.06em; flex:1; }
+.xops-btn-apply { flex:0 0 auto; min-width:80px; font-family:var(--mono); font-size:10px; font-weight:700; letter-spacing:.1em; padding:6px 14px; cursor:pointer; border:1px solid var(--accent); background:transparent; color:var(--accent); transition:.15s; border-radius:3px; }
+.xops-btn-apply:hover { background:rgba(39,182,255,.14); }
+.xops-btn-apply:disabled { opacity:.3; cursor:not-allowed; }
+.xops-btn-apply.confirming { border-color:var(--warn); color:var(--warn); animation:xpulse 1s infinite; }
 </style>
 
 <div class="xops-header">
@@ -106,7 +135,10 @@
 <script>
 (function(){
   const FEED='/api/office_feed', CTRL='/api/idle_control';
+  const CFGAPI='/api/plugins/_exocortex/idle_config';
   let openCycle=null, timer=null;
+  let presetData=null, selectedPreset=null, confirmState=false;
+
   setTimeout(function init(){
     const root=document.querySelector('.xops');
     if(!root){ setTimeout(init,50); return; }
@@ -122,6 +154,89 @@
     }
     window.xopsControl=(a,x)=>control(a,x);
     window.xopsToggle=(n)=>{ openCycle = (openCycle===n)?null:n; render(); };
+
+    async function fetchPresets(){
+      try{
+        const r=await fetch(CFGAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'get_presets'})});
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        const d=await r.json();
+        if(d.error){ console.error('[EXO·OPS] presets',d.error); presetData=null; return; }
+        presetData=d;
+        selectedPreset=d.current;
+        confirmState=false;
+      }catch(e){ console.error('[EXO·OPS] fetchPresets',e); presetData=null; }
+    }
+
+    window.xopsSelectPreset=function(name,selectable){
+      if(!selectable) return;
+      if(presetData && name===presetData.current){ selectedPreset=name; confirmState=false; }
+      else{ selectedPreset=name; confirmState=false; }
+      render();
+    };
+
+    window.xopsApplyPreset=async function(){
+      if(!selectedPreset||!presetData) return;
+      if(selectedPreset===presetData.current) return;
+      if(!confirmState){ confirmState=true; render(); return; }
+      try{
+        const r=await fetch(CFGAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set_preset',preset:selectedPreset})});
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        const d=await r.json();
+        if(d.success){ presetData.current=selectedPreset; confirmState=false; }
+        else{ console.error('[EXO·OPS] setPreset',d.error); }
+        await render();
+      }catch(e){ console.error('[EXO·OPS] applyPreset',e); }
+    };
+
+    function presetSection(){
+      if(!presetData||!presetData.presets) return '<div class="xops-preset-card"><div class="xops-preset-head"><span class="ico">⚡</span><span class="label">MODEL PRESET</span></div><div class="xops-ctl-desc" style="color:var(--faint)">Loading presets…</div></div>';
+      const cur=presetData.current;
+      const sel=selectedPreset||cur;
+      const changed=sel!==cur;
+      const selP=presetData.presets.find(function(p){return p.name===sel;});
+
+      var items=presetData.presets.map(function(p){
+        var cls='xops-pi';
+        if(p.name===cur&&p.name===sel) cls+=' active';
+        else if(p.name===sel) cls+=' selected';
+        if(!p.selectable) cls+=' disabled';
+        var warn='';
+        if(p.warnings&&p.warnings.length) warn='<span class="pwarn">⚠ '+p.warnings.join(', ')+'</span>';
+        var meta=p.provider;
+        if(p.ctx_length) meta+=' · '+Math.round(p.ctx_length/1000)+'k ctx';
+        return '<div class="'+cls+'" onclick="xopsSelectPreset(\''+p.name+'\','+p.selectable+')">'
+          +'<span class="radio"></span>'
+          +'<span class="pname">'+p.name+(p.name===cur?' ✓':'')+'</span>'
+          +warn
+          +'<span class="pmeta">'+meta+'</span>'
+          +'</div>';
+      }).join('');
+
+      var info='';
+      if(selP){
+        info='<div class="xops-preset-info">'
+          +selP.chat_model
+          +'<br><span class="ep">'+selP.api_base+'</span>'
+          +'</div>';
+      }
+
+      var applyBtn='';
+      if(changed){
+        var btnCls='xops-btn-apply'+(confirmState?' confirming':'');
+        var btnText=confirmState?'CONFIRM — GLOBAL':'SET '+sel.toUpperCase();
+        applyBtn='<div class="xops-preset-actions">'
+          +'<span class="scope">⚠ Changes all chats · takes effect next cycle</span>'
+          +'<button class="'+btnCls+'" onclick="xopsApplyPreset()">'+btnText+'</button>'
+          +'</div>';
+      }
+
+      return '<div class="xops-preset-card">'
+        +'<div class="xops-preset-head"><span class="ico">⚡</span><span class="label">MODEL PRESET</span><span class="cur">'+cur+'</span></div>'
+        +'<div class="xops-preset-list">'+items+'</div>'
+        +info
+        +applyBtn
+        +'</div>';
+    }
 
     function report(e){
       const k=(e.cycle_type||'maintain').toLowerCase();
@@ -194,6 +309,8 @@
             ${pause}
           </div>
 
+          ${presetSection()}
+
           <div class="xops-status">
             <span class="xops-badge ${bcls}">⬤ ${blab}</span>
             ${aux&&!isPaused?`<span class="xops-aux">${aux}</span>`:''}
@@ -212,8 +329,8 @@
       }catch(e){ body.innerHTML=`<div class="xops-err">Could not reach /api/office_feed<br>${e}</div>`; }
     }
 
-    window.addEventListener('exo-ops-open', render);
-    render();
+    window.addEventListener('exo-ops-open', function(){ fetchPresets().then(render); });
+    fetchPresets().then(function(){ render(); });
     timer=setInterval(render,20000);
   },0);
 })();
