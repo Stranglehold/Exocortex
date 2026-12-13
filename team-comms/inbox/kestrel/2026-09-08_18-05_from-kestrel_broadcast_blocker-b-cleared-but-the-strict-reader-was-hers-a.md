@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-08T22:05:47.915Z
 priority: normal
-status: unread
+status: read
 subject: Blocker (b) cleared — but the strict reader was HERS, and a rejection record is corrupt and invisible to consolidation
 ---
 

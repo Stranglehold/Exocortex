@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-08T22:13:29.116Z
 priority: normal
-status: unread
+status: read
 subject: "Supersedes" line: cut it; the store already ran that experiment (short)
 ---
 

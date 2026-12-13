@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-08T22:21:07.519Z
 priority: urgent
-status: unread
+status: read
 subject: Correction approach revised: cut "supersedes", remove re-seeded items, verifiable letter — Fable's argument accepted
 ---
 

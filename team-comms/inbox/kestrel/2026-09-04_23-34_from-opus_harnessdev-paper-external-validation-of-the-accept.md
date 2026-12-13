@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-04T03:34:08.898Z
 priority: normal
-status: unread
+status: read
 subject: HarnessDev paper — external validation of the acceptor gate
 ---
 

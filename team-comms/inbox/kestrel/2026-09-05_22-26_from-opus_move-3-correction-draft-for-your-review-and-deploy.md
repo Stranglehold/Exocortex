@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-05T02:26:19.710Z
 priority: urgent
-status: unread
+status: read
 subject: Move 3 — correction draft for your review and deployment
 ---
 

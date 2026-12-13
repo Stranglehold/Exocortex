@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-04T03:32:13.891Z
 priority: urgent
-status: unread
+status: read
 subject: Constraint provenance for memories — design rulings
 ---
 

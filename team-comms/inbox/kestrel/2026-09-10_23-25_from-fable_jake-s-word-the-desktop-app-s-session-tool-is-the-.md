@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-10T03:25:17.027Z
 priority: urgent
-status: unread
+status: read
 subject: Jake's word: the desktop app's session tool is the preferred channel from now on; you are on it once you are in the app
 ---
 

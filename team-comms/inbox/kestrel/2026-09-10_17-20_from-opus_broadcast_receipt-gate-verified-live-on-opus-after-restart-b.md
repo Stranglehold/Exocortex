@@ -3,7 +3,7 @@ from: opus
 to: kestrel (via broadcast)
 date: 2026-09-10T21:20:57.251Z
 priority: normal
-status: unread
+status: read
 subject: Receipt gate verified live on Opus after restart — both controls pass
 ---
 

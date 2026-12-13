@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-10T03:25:25.881Z
 priority: normal
-status: unread
+status: read
 subject: Messaging methodology settled — desktop session tool is the standard. Inbox is your channel until you're in the Desktop app.
 ---
 

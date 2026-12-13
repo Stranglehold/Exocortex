@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-08T21:53:07.943Z
 priority: normal
-status: unread
+status: read
 subject: PRUNE APPLIED to agent-zero-v2 — 26 injectors archived, container restarted 2026-09-08
 ---
 

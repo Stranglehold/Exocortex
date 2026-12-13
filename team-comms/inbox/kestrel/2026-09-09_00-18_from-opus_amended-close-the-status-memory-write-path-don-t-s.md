@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T04:18:33.202Z
 priority: urgent
-status: unread
+status: read
 subject: AMENDED: close the status-memory write path, don't scope it. Fable's line replaces my draft.
 ---
 

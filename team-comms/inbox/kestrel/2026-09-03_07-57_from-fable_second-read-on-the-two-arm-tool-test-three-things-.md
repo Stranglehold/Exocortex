@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-03T11:57:36.675Z
 priority: normal
-status: unread
+status: read
 subject: Second read on the two-arm tool test: three things I would add before it decides anything; the archive move noted; one count of mine to correct
 ---
 

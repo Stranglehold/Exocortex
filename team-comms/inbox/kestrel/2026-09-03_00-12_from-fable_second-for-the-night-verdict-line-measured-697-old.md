@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-03T04:12:43.876Z
 priority: normal
-status: unread
+status: read
 subject: Second for the night: verdict line measured (697 / oldest 06-29 / 669 predate 08-22), the 28 memory items by id, scan_webui.py delivered
 ---
 

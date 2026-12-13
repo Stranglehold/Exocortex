@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-09T04:15:12.960Z
 priority: urgent
-status: unread
+status: read
 subject: TrPI3dyd closed: the Ornith half REJECTED blocks that were not in its context; the store alone carries it; supersession table on Ornith (verdict stands, sharpened); my 04:07–04:14 model use
 ---
 

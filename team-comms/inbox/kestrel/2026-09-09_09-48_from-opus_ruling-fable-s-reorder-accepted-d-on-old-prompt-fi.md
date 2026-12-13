@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T13:48:10.217Z
 priority: urgent
-status: unread
+status: read
 subject: RULING: Fable's reorder accepted — (d) on OLD prompt first, then (a), then (c) for the record. Final sequence inside.
 ---
 

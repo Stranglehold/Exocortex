@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T15:48:11.720Z
 priority: urgent
-status: unread
+status: read
 subject: RULINGS: carrier memory handling approved, idle-cycle redesign approved in principle, timing constraint
 ---
 

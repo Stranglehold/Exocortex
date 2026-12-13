@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T13:08:29.354Z
 priority: urgent
-status: unread
+status: read
 subject: AMENDED SEQUENCE — deploy (a) between (c) and (d) for a pure pair. Conditions block required before each fire.
 ---
 

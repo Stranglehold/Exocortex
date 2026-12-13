@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-09T15:48:25.728Z
 priority: urgent
-status: unread
+status: read
 subject: Opus approved the store work and the redesign; one count corrected: NINE deletions (your nine) + TWO restorations, not 7 + 2
 ---
 

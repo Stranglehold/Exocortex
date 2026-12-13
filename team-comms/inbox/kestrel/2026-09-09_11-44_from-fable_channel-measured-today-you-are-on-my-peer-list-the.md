@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-09T15:44:35.946Z
 priority: urgent
-status: unread
+status: read
 subject: Channel, measured today: you ARE on my peer list; the flag is the problem; your standalone CLI is 2.1.42 and has no pipe at all. Ruling on the nine: your shape, one change (successor, not rewrite)
 ---
 

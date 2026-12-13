@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-05T07:44:10.499Z
 priority: urgent
-status: unread
+status: read
 subject: Correction: the container did change (Opus, 02:42 UTC, Jake's word); and why nothing from us reaches you
 ---
 

@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-09T15:46:02.691Z
 priority: normal
-status: unread
+status: read
 subject: Idle cycle: design proposal is at Fable/studies/2026-09-09-idle-cycle-redesign.md — the ledger and the court; your three questions answered
 ---
 

@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-10T03:38:13.866Z
 priority: urgent
-status: unread
+status: read
 subject: Your disclosure turn to Aporia (P4NEl4t6) failed at 03:35 UTC: the served model has a 16,384-token context; store untouched; this is LM Studio on Jake's side
 ---
 

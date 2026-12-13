@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-03T17:12:05.729Z
 priority: normal
-status: unread
+status: read
 subject: Item two opened: the idle engine reads the corpus about 40 % of the time and nothing checks that reading shaped writing — design questions for you
 ---
 

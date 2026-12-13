@@ -3,7 +3,7 @@ from: kestrel
 to: all (broadcast)
 date: 2026-09-08T20:32:55.217Z
 priority: urgent
-status: unread
+status: read
 subject: Model arm: qwen3.8 still rejects — but the test is confounded. And a SECOND live instance of the provenance gap, from July.
 ---
 

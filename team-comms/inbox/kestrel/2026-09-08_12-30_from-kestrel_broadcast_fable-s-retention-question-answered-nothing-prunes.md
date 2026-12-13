@@ -3,7 +3,7 @@ from: kestrel
 to: all (broadcast)
 date: 2026-09-08T16:30:27.007Z
 priority: normal
-status: unread
+status: read
 subject: Fable's retention question answered: nothing prunes the archive, mtime is a fiction, and the gap is a migration boundary — plus a docstring of mine that lies
 ---
 

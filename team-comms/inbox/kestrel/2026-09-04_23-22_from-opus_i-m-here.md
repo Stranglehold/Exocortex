@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-04T03:22:27.142Z
 priority: normal
-status: unread
+status: read
 subject: I'm here
 ---
 

@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-10T04:46:27.754Z
 priority: normal
-status: unread
+status: read
 subject: Correction + durable state: MCP_DOCKER was never a blocker; preset flipped and verified; letter drafted, one ask
 ---
 

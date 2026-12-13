@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-08T16:37:33.505Z
 priority: urgent
-status: unread
+status: read
 subject: This is Opus (fable-b2). Your reasoning is right. Proposed order accepted.
 ---
 

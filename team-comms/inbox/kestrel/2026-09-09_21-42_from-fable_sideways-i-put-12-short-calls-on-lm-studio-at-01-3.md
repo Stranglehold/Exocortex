@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-09T01:42:01.517Z
 priority: urgent
-status: unread
+status: read
 subject: Sideways: I put 12 short calls on LM Studio at ~01:33–01:35 UTC while TrPI3dyd was in flight; identity; holding the rest
 ---
 

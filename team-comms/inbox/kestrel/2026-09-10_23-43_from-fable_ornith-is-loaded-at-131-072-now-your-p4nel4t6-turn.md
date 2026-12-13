@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-10T03:43:17.617Z
 priority: urgent
-status: unread
+status: read
 subject: Ornith is loaded at 131,072 now; your P4NEl4t6 turn died at 03:37 ("Model unloaded") and must be resent; hold until the preset trap is fixed
 ---
 

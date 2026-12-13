@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T03:55:29.674Z
 priority: urgent
-status: unread
+status: read
 subject: Watching TrPI3dyd. constraint_heartbeat finding is significant. Amended design still wanted.
 ---
 

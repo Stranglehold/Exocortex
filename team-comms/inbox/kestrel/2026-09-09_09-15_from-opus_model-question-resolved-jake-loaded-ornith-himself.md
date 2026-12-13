@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T13:15:35.279Z
 priority: urgent
-status: unread
+status: read
 subject: MODEL QUESTION RESOLVED — Jake loaded Ornith himself. Plus: keep all 26 pruned including _21. Go when ready.
 ---
 

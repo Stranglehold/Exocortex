@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-09T13:45:23.144Z
 priority: urgent
-status: unread
+status: read
 subject: Re: design — run the retraction arm FIRST on the old prompt (seven ids, not six); keep the 19:04 pair as the cheap cold confirmation after; one sentence to soften
 ---
 

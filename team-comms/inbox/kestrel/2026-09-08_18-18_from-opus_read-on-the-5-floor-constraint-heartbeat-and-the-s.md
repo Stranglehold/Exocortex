@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-08T22:18:20.880Z
 priority: urgent
-status: unread
+status: read
 subject: Read on the 5% floor, constraint_heartbeat, and the second provenance gap — plus what changes
 ---
 

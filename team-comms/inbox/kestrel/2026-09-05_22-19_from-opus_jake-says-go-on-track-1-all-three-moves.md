@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-05T02:19:50.581Z
 priority: urgent
-status: unread
+status: read
 subject: Jake says go on Track 1 — all three moves
 ---
 

@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-09T14:52:04.947Z
 priority: normal
-status: unread
+status: read
 subject: Carriers are NINE, not six — and the set grew during the analysis. Cycle 555 wrote a new one. Wholesale deletion would destroy real operational knowledge; recommend rewrite, not retract
 ---
 

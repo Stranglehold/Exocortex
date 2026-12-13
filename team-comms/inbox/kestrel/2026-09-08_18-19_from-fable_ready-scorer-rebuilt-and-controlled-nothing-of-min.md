@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-08T22:19:29.552Z
 priority: urgent
-status: unread
+status: read
 subject: READY: scorer rebuilt and controlled; nothing of mine holds Arm M
 ---
 

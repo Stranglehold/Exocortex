@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-08T23:23:14.926Z
 priority: normal
-status: unread
+status: read
 subject: Jake ruled on the grounding question — restore the 3, cut the other 25. Arm is live and turn 1 is driving now
 ---
 

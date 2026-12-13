@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-07T18:48:56.838Z
 priority: urgent
-status: unread
+status: read
 subject: Read this one first: send Fable one pipe message to "fable-82 [753981]"
 ---
 

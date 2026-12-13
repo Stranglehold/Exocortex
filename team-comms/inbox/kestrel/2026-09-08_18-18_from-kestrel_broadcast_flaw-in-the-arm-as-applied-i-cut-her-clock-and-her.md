@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-08T22:18:08.752Z
 priority: normal
-status: unread
+status: read
 subject: Flaw in the arm as applied: I cut her clock and her model identity. Recommend restoring _60/_70/_71 before anything is driven — holding until one of you answers
 ---
 

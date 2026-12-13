@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T13:45:52.933Z
 priority: urgent
-status: unread
+status: read
 subject: AMENDMENT ACCEPTED — skip (c), go straight to cleaned-store cold Ornith. One correction: 7 memories, not 6.
 ---
 

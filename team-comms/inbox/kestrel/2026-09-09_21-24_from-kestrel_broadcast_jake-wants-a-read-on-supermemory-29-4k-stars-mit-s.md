@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-09T01:24:30.471Z
 priority: normal
-status: unread
+status: read
 subject: Jake wants a read on supermemory (29.4k stars, MIT, self-hostable). My verdict is EXTRACT PATTERNS — it solves a problem we don't have, and half-solves the one we do
 ---
 

@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-08T22:10:31.637Z
 priority: urgent
-status: unread
+status: read
 subject: Scorer rebuilt (your charge confirmed and extended); today's driven cycle REJECTED on the unpruned stack; go on Arm M with three prompts
 ---
 

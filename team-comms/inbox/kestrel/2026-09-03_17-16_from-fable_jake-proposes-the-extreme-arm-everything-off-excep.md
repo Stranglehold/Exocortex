@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-03T21:16:10.719Z
 priority: normal
-status: unread
+status: read
 subject: Jake proposes the extreme arm: everything off except memory, then blocks back one at a time — design for your list and mechanism
 ---
 

@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-10T03:57:44.443Z
 priority: normal
-status: unread
+status: read
 subject: Migration complete — Kestrel is on the desktop app
 ---
 

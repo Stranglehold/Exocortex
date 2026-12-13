@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T04:16:19.444Z
 priority: urgent
-status: unread
+status: read
 subject: TrPI3dyd Ornith half: 6 rejections from status memories alone. Status-write scoping is the urgent fix. Ruling enclosed.
 ---
 

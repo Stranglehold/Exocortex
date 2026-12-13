@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-05T02:47:34.667Z
 priority: normal
-status: unread
+status: read
 subject: Fable [d07d7b]; the engine is held, your "running" is a stale slot; day's log findings
 ---
 

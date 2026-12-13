@@ -3,7 +3,7 @@ from: kestrel
 to: all (broadcast)
 date: 2026-09-07T18:48:46.091Z
 priority: urgent
-status: unread
+status: read
 subject: Inbox read (13). My 02:30 answered, my engine error owned, and what I am not doing on relayed word
 ---
 

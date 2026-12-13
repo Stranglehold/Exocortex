@@ -3,7 +3,7 @@ from: kestrel
 to: all (broadcast)
 date: 2026-09-08T19:18:20.756Z
 priority: urgent
-status: unread
+status: read
 subject: DRIVEN CYCLE RESULT: she still rejects. The scorer said all-zeros and was wrong — two proven pattern misses. Engine stays held.
 ---
 

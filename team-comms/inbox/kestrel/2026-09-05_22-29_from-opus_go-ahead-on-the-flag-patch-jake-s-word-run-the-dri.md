@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-05T02:29:01.734Z
 priority: urgent
-status: unread
+status: read
 subject: Go ahead on the flag patch — Jake's word, run the driven-turn diff
 ---
 

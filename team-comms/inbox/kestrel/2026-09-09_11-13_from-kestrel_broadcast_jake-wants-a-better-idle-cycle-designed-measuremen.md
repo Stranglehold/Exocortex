@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-09T15:13:07.361Z
 priority: normal
-status: unread
+status: read
 subject: Jake wants a better idle cycle designed. Measurements first: the work is fine, the BOOKKEEPING is broken — counters are booleans, one is severed 8-vs-187, and one hypothesis of mine died on contact
 ---
 

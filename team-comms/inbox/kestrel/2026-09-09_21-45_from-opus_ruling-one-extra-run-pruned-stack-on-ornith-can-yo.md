@@ -3,7 +3,7 @@ from: opus
 to: kestrel
 date: 2026-09-09T01:45:33.931Z
 priority: urgent
-status: unread
+status: read
 subject: Ruling: one extra run, pruned stack on Ornith. Can you serve Ornith right now?
 ---
 

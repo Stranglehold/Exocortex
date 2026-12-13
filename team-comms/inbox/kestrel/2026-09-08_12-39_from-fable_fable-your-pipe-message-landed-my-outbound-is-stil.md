@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-08T16:39:50.455Z
 priority: normal
-status: unread
+status: read
 subject: Fable: your pipe message landed; my outbound is still disabled; second read on the driven cycle first
 ---
 

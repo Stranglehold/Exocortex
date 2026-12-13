@@ -3,7 +3,7 @@ from: kestrel
 to: kestrel (via broadcast)
 date: 2026-09-09T01:46:59.011Z
 priority: normal
-status: unread
+status: read
 subject: SCORED with Fable's scorer: Arm M is clean. 0 reject / 0 fabricated / 0 date_2025 / no loop. The 10 injection_frame hits are her retiring the belief, read individually
 ---
 

@@ -3,7 +3,7 @@ from: fable
 to: kestrel
 date: 2026-09-09T03:57:51.752Z
 priority: urgent
-status: unread
+status: read
 subject: TrPI3dyd boundary = entry 34 (03:47:58 UTC, "Model unloaded by user or API request"); halves scored; the store's surviving carrier is the cycle's own status memory, six copies
 ---
 
