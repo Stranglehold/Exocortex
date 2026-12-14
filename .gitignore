@@ -56,6 +56,8 @@ backups/
 # sync runtime state (Fable, 2026-09-20, Jake's word): rewritten every hourly run, never source
 agent-exports/.sync_state.json
 agent-exports/.sync_deferrals.json
+# Kestrel 2026-12-14: the sync's alert state names her files, and the repo is public
+agent-exports/.sync_alerts.json
 
 # Private content — repo is public; correspondence and transcripts stay local only (Jake, 2026-12-13)
 team-comms/inbox/

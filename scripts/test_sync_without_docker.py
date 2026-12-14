@@ -47,6 +47,7 @@ def run_main(m, argv=(), docker=(True, "stub daemon up"), exists=True, engine=(F
     m.EXPORT_ROOT = tmp
     m.STATE_FILE = os.path.join(tmp, ".sync_state.json")
     m.DEFER_FILE = os.path.join(tmp, ".sync_deferrals.json")
+    m.ALERT_INBOX = os.path.join(tmp, "inbox")   # 2026-12-14: raise_alerts() writes letters; never the real inbox
     calls = {"sync": [], "engine": 0, "embedder": 0, "refresh": 0}
 
     def fake_sync(name, container):

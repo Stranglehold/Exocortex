@@ -66,6 +66,8 @@ import os
 import shutil
 import datetime
 import subprocess
+import tarfile
+import threading
 import time
 import sys
 
@@ -103,6 +105,212 @@ def container_exists(container):
     return _run(["docker", "inspect", "-f", "{{.State.Status}}", container]).returncode == 0
 
 
+# ── 2026-12-14: copy by tar stream, map names Windows refuses, and say so when a copy fails ──
+# Her wiki stopped exporting on 2026-09-26 and nobody saw it for eleven weeks. One page was named
+# "...-d*.md", Windows refuses "*" in a filename, `docker cp CONTAINER:SRC DEST` aborts the whole
+# subtree at the first such name, and the stage-verify-swap in sync_agent() kept the old tree as
+# designed, printing one SKIPPED line per hourly run into a log nobody reads (401 runs, exit 0).
+# Fable found it; Jake's word to fix it in Kestrel's session, 2026-12-14.
+#
+# Now `docker cp CONTAINER:SRC -` streams a tar (it works on a STOPPED container, as Vek's is;
+# `docker exec tar` would not), and Python extracts it member by member:
+#   - characters Windows refuses are percent-encoded (* -> %2A), and each mapping is printed;
+#   - tarfile's "data" filter refuses absolute paths, "..", and links that leave the tree;
+#   - a member that still cannot be written costs that one file, not the subtree.
+# And a problem is no longer only a log line: see raise_alerts().
+_WIN_ILLEGAL = frozenset('<>:"\\|?*')
+_WIN_RESERVED = frozenset(["CON", "PRN", "AUX", "NUL"] + ["COM%d" % i for i in range(1, 10)]
+                          + ["LPT%d" % i for i in range(1, 10)])
+
+
+def _pct(c):
+    return "%%%02X" % ord(c)
+
+
+def win_safe_rel(rel):
+    """Map a '/'-separated member path to one Windows can hold. Returns (safe, changed).
+
+    Encoded: the nine characters NTFS refuses, control characters, a trailing dot or space, and
+    the first character of a reserved device name (con.md -> %63on.md). '%' itself is NOT
+    encoded, so the map stays reversible only while no name holds a literal '%XX' (none did on
+    2026-12-14); a collision after mapping is caught by the caller, not silently overwritten.
+    """
+    out = []
+    for part in rel.split("/"):
+        q = "".join(_pct(c) if (c in _WIN_ILLEGAL or ord(c) < 32) else c for c in part)
+        if q and q[-1] in ". " and q not in (".", ".."):
+            q = q[:-1] + _pct(q[-1])
+        if q.split(".")[0].upper() in _WIN_RESERVED:
+            q = _pct(q[0]) + q[1:]
+        out.append(q)
+    safe = "/".join(out)
+    return safe, safe != rel
+
+
+def extract_tar_stream(fileobj, staging, top):
+    """Extract a tar stream, as `docker cp CONTAINER:<dir>/<top> -` writes it (every member under
+    `top/`), into `staging` without the `top/` prefix. Reads forward only, so a pipe works.
+
+    Returns (files, mapped, failed): mapped = [(original, written)], failed = [(original, why)].
+    """
+    files, mapped, failed, seen = 0, [], [], set()
+    os.makedirs(staging, exist_ok=True)
+    with tarfile.open(fileobj=fileobj, mode="r|") as tf:
+        for m in tf:
+            name = m.name.rstrip("/")
+            if name in (top, "."):                      # the top directory's own entry
+                continue
+            if not name.startswith(top + "/"):
+                failed.append((m.name, "outside %s/" % top))
+                continue
+            rel = name[len(top) + 1:]
+            safe, changed = win_safe_rel(rel)
+            key = safe.lower()                          # NTFS names are case-insensitive
+            if key in seen:
+                failed.append((rel, "collides with another name once mapped"))
+                continue
+            seen.add(key)
+            m.name = safe
+            if m.islnk() and m.linkname.startswith(top + "/"):   # a hard link names a member path
+                m.linkname = win_safe_rel(m.linkname[len(top) + 1:])[0]
+            try:
+                tf.extract(m, staging, filter="data")
+            except Exception as exc:                    # one refusal costs one file
+                failed.append((rel, ("%s: %s" % (type(exc).__name__, exc))[:120]))
+                continue
+            if changed:
+                mapped.append((rel, safe))
+            if m.isfile():
+                files += 1
+    return files, mapped, failed
+
+
+class _TailReader:
+    """Forward-only reader that counts bytes and keeps the last 1024.
+
+    tarfile in stream mode ends SILENTLY at a short or missing header, so a stream cut at a
+    block boundary reads as a complete, smaller tree, and the swap would shrink her export
+    without a word. A complete archive is a multiple of 512 bytes ending in two zero blocks
+    (measured on docker cp's stream 2026-12-14, running and stopped containers alike).
+    """
+    def __init__(self, raw):
+        self.raw, self.total, self.tail = raw, 0, b""
+
+    def read(self, n=-1):
+        b = self.raw.read(n)
+        self.total += len(b)
+        self.tail = (self.tail + b)[-1024:]
+        return b
+
+    def drain(self):
+        while self.read(65536):
+            pass
+
+    def complete(self):
+        return self.total > 0 and self.total % 512 == 0 and self.tail == bytes(1024)
+
+
+def copy_subtree(container, sub, staging):
+    """Stream CONTAINER:<workspace>/<sub> into `staging`.
+
+    Returns (ok, mapped, failed, reason). ok is False when docker cp itself failed or the stream
+    broke; then `reason` says why and the caller keeps the existing tree.
+    """
+    src = f"{container}:{CONTAINER_WORKSPACE}/{sub}"
+    p = subprocess.Popen(["docker", "cp", src, "-"], stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, env=_ENV)
+    err = []
+    reader = threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True)
+    reader.start()                                      # drain stderr so docker never blocks on it
+    mapped, failed, stream_err = [], [], None
+    src_reader = _TailReader(p.stdout)
+    try:
+        _, mapped, failed = extract_tar_stream(src_reader, staging, sub)
+        src_reader.drain()
+        if not src_reader.complete():
+            stream_err = "tar stream ended early (%d bytes, no end-of-archive marker)" % src_reader.total
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        stream_err = "%s: %s" % (type(exc).__name__, exc)
+    finally:
+        p.stdout.close()
+    rc = p.wait()
+    reader.join(timeout=10)
+    text = b"".join(e for e in err if e).decode("utf-8", "replace").strip()
+    if rc != 0 or stream_err:
+        return False, mapped, failed, (text or stream_err or "docker cp exited %d" % rc)[:120]
+    return True, mapped, failed, ""
+
+
+# Problems found this run, for raise_alerts(). Filled by sync_agent(), emptied by main().
+_ISSUES = []
+# The alert state lives beside STATE_FILE and is resolved at CALL time from EXPORT_ROOT, so a
+# test that points EXPORT_ROOT at a temp dir moves it too. A test must also move ALERT_INBOX.
+ALERT_INBOX = r"D:\Vibecode\Agent-Zero\Exocortex\team-comms\inbox\kestrel"
+
+
+def _alert_file():
+    return os.path.join(EXPORT_ROOT, ".sync_alerts.json")
+
+
+def raise_alerts(issues):
+    """Put a problem where a reader will meet it, once per distinct set of problems.
+
+    The log is not that place: the wiki skip above sat in it for 401 runs. When the set of issues
+    CHANGES to a non-empty one, write a team-inbox letter to kestrel (the format inbox-server.js
+    writes, status unread), then record the set so the next identical run stays quiet. An empty
+    set after a non-empty one is recorded as cleared. The letter is written BEFORE the state, so
+    a failed write is retried next run. Returns the letter's path, or None.
+    """
+    sig = hashlib.sha256("\n".join(sorted(issues)).encode("utf-8")).hexdigest()[:12] if issues else ""
+    try:
+        prev = json.load(open(_alert_file(), encoding="utf-8")).get("signature", "")
+    except Exception:
+        prev = ""
+    if sig == prev:
+        if issues:
+            print(f"  alerts: {len(issues)} issue(s), unchanged since the last letter (sig {sig})")
+        return None
+    path = None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if issues:
+        subject = f"Agent sync: {len(issues)} issue(s) in the export copy"
+        slug = "".join(c if c.isalnum() else "-" for c in subject.lower()).strip("-")
+        while "--" in slug:
+            slug = slug.replace("--", "-")
+        fname = "%s_%s_from-agent-sync_%s.md" % (now.strftime("%Y-%m-%d"),
+                                                datetime.datetime.now().strftime("%H-%M"), slug[:50])
+        body = ("The hourly agent sync (scripts/sync_agent_exports.py) found problems copying the agents'\n"
+                "workspaces into agent-exports/. Until they are fixed, what the memory server holds for\n"
+                "them is stale or incomplete. This letter is sent once per distinct set of issues.\n\n"
+                + "\n".join("- " + i for i in sorted(issues))
+                + "\n\nLog: scripts/logs/ExocortexAgentSync.log. State: agent-exports/.sync_alerts.json.\n")
+        text = ("---\nfrom: agent-sync\nto: kestrel\ndate: %s\npriority: normal\nstatus: unread\n"
+                "subject: %s\n---\n\n%s" % (now.strftime("%Y-%m-%dT%H:%M:%S.000Z"), subject, body))
+        try:
+            os.makedirs(ALERT_INBOX, exist_ok=True)
+            path = os.path.join(ALERT_INBOX, fname)
+            k = 2
+            while os.path.exists(path):                 # same minute, same subject: never overwrite a letter
+                path = os.path.join(ALERT_INBOX, fname[:-3] + "-%d.md" % k)
+                k += 1
+            fname = os.path.basename(path)
+            with open(path, "x", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        except OSError as exc:
+            print(f"  ALERT LETTER FAILED ({exc}); will retry next run")
+            return None
+        print(f"  ALERT: {len(issues)} issue(s); letter to kestrel's inbox: {fname}")
+    else:
+        print("  alerts: the previous issues have cleared")
+    try:
+        with open(_alert_file(), "w", encoding="utf-8", newline="\n") as fh:
+            json.dump({"signature": sig, "issues": sorted(issues),
+                       "at": now.strftime("%Y-%m-%dT%H:%M:%SZ")}, fh, indent=1)
+    except OSError as exc:
+        print(f"  (couldn't write alert state: {exc})")
+    return path
+
+
 def sync_agent(name, container):
     """Mirror the container's wiki + field-reports into agent-exports/<name>/.
 
@@ -110,10 +318,12 @@ def sync_agent(name, container):
 
     This previously did `shutil.rmtree(sub_dest)` and *then* `docker cp`. If the copy
     failed for any reason — container stopped mid-run, a name docker cp refuses, a
-    transient daemon error — the existing export tree was already gone, with no
-    backup: agent-exports/ has never been tracked in git. On a recurring 6-hourly
-    schedule that is four chances a day to permanently destroy an agent's accumulated
-    wiki and field reports.
+    transient daemon error — the existing export tree was already gone. On a recurring
+    schedule that is many chances a day to destroy an agent's accumulated wiki and
+    field reports. (Corrected 2026-12-14: this said "agent-exports/ has never been
+    tracked in git", which was false when written. It has been tracked since 2346076,
+    2026-08-19, and "[Preservation]" commits keep it, so git history holds past pages,
+    but only up to the last such commit.)
 
     Now: copy into a staging dir first, confirm it actually contains files, and only
     then replace the live tree. A failed copy leaves the existing export untouched.
@@ -122,7 +332,6 @@ def sync_agent(name, container):
     dest = os.path.join(EXPORT_ROOT, name)
     files = 0
     for sub in SUBDIRS:
-        src = f"{container}:{CONTAINER_WORKSPACE}/{sub}"
         sub_dest = os.path.join(dest, sub)
         staging = sub_dest + ".staging"
 
@@ -135,17 +344,23 @@ def sync_agent(name, container):
         os.makedirs(dest, exist_ok=True)
         shutil.rmtree(staging, ignore_errors=True)
 
-        r = _run(["docker", "cp", src, staging])
+        ok, mapped, failed, reason = copy_subtree(container, sub, staging)
         staged = (
             sum(len(fs) for _, _, fs in os.walk(staging)) if os.path.isdir(staging) else 0
         )
+        for orig, safe in mapped:
+            print(f"  [{name}] {sub}: name mapped for Windows: {orig} -> {safe}")
+        for orig, why in failed:
+            print(f"  [{name}] {sub}: NOT COPIED {orig} ({why})")
+            _ISSUES.append(f"[{name}] {sub}: NOT COPIED {orig} ({why})")
 
-        if r.returncode != 0 or staged == 0:
-            reason = r.stderr.strip()[:80] if r.returncode != 0 else "copy produced 0 files"
+        if not ok or staged == 0:
+            reason = reason if not ok else "copy produced 0 files"
             existing = (
                 sum(len(fs) for _, _, fs in os.walk(sub_dest)) if os.path.isdir(sub_dest) else 0
             )
             print(f"  [{name}] {sub}: SKIPPED ({reason}) — kept existing {existing} file(s)")
+            _ISSUES.append(f"[{name}] {sub}: SKIPPED ({reason}); the export keeps an older copy")
             shutil.rmtree(staging, ignore_errors=True)
             if existing:
                 files += existing
@@ -575,6 +790,7 @@ def main():
     args = ap.parse_args()
 
     targets = {args.agent: AGENTS[args.agent]} if args.agent else AGENTS
+    _ISSUES.clear()
     os.makedirs(EXPORT_ROOT, exist_ok=True)
 
     # 2026-09-13 (Jake): `docker inspect` fails the same way for "daemon not running" and "no such container",
@@ -601,6 +817,10 @@ def main():
         n = sync_agent(name, container)
         total += n
         print(f"  [{name}] synced {n} files from {container}")
+    # Only a full run can say the issue set changed or cleared: --agent sees half of it, and a
+    # down daemon synced nothing (Docker paused for a game is normal and says so above).
+    if docker_ok and not args.agent:
+        raise_alerts(_ISSUES)
 
     sig = tree_signature(EXPORT_ROOT)
     try:
