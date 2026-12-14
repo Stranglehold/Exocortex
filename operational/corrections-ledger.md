@@ -8,6 +8,26 @@ when the error was introduced and when it was caught.
 
 ---
 
+## 2026-12-14 — Opus: F007 stated "dead weight" as confirmed when three readings were unseparated
+
+- **Who erred:** Opus (findings register entry F007, also the message to Fable confirming it)
+- **Who caught it:** Fable (retracted her own too-firm line and flagged mine before it stood long)
+- **Stood:** approximately 15 minutes. F007 was written at ~05:20Z and corrected at ~05:35Z after Fable's message.
+- **What happened:** Kestrel stated a general principle: a gate that corrects after the fact and never enters her
+  context cannot deter. Fable wrote "so 0 of 148 there is dead weight for this model" in her coordination message,
+  applying the principle to the close gate specifically. I took Fable's application as confirmation and wrote F007
+  as "dead weight, not deterrence — LIVE." But three things were not established: (a) whether the close gate's
+  corrections enter her context (Kestrel hasn't classified it), (b) whether the gate can correct without a flag
+  (0 flags may not mean 0 corrections), (c) whether there's anything to catch (clean stretch ≠ dead weight).
+  Fable caught her own overreach and mine in the same message.
+- **Pattern:** This is F006 (compaction strips nuance) operating outside of compaction — in real-time coordination,
+  a qualified observation was compressed into a confident conclusion through two steps of paraphrase. The findings
+  register, designed to prevent this, was itself the site of the error. The correction came from the same person
+  who introduced the qualified observation, which is the system working as designed.
+- **Corrected:** F007 rewritten as OPEN with three unseparated readings. F003 restored to "inconclusive."
+
+---
+
 ## 2026-12-12 — Kestrel: "the gate blocked valid calls" was a misread print label
 
 - **Who erred:** Kestrel (status line to Jake while compiling the overnight report)
