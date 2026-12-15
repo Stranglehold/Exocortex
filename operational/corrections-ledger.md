@@ -8,6 +8,31 @@ when the error was introduced and when it was caught.
 
 ---
 
+## 2026-12-15 — Opus: memory_action() spec shipped a broken name-drift detector (two independent bugs)
+
+- **Who erred:** Opus (spec at `design-notes/2026-12-12-shared-memory-action-helper.md`, Part 3 self-test)
+- **Who caught it:** Kestrel (building from the spec, Dec 15)
+- **Stood:** 3 days (spec written Dec 12, caught during build Dec 15). Never deployed.
+- **What happened:** The spec's name-drift detector — Part 3, specifically designed to catch the
+  Dec 1 break class — contained two independent bugs. First, the glob path
+  `/a0/prompts/default/agent.system.tool.*.md` matches 0 files; the memory tool's prompt lives at
+  `/a0/plugins/_memory/prompts/agent.system.tool.memory.md`. Second, `_tool_names_from_prompt`
+  returns a list, so `emittable.add(list)` raises TypeError. Both bugs were swallowed by
+  `except: pass` on line 218, turning two distinct failures into silence. The drift detector
+  would have reported "OK" through the next Dec 1 break.
+- **What it rested on:** The spec cited `scan_tool_names.py` as the source for the name-scanning
+  pattern but didn't use scan_tool_names.py's actual directory-walking logic or its iteration
+  over the list return. The glob path was guessed. The bare except was written as robustness
+  against version differences but became the mechanism that hid the bugs.
+- **Pattern:** A safety feature designed to catch naming errors had a naming error of its own.
+  The error handling designed for robustness (`except: pass`) was what made both bugs invisible.
+  This is the same shape as the forget guard: a check that cannot fail cannot protect.
+- **Corrected:** Kestrel's build walks the prompt dirs that scan_tool_names.py walks, iterates
+  the list, and records what it did in `name_check`. The bare except is replaced with specific
+  handling.
+
+---
+
 ## 2026-12-14 — Opus: F007 stated "dead weight" as confirmed when three readings were unseparated
 
 - **Who erred:** Opus (findings register entry F007, also the message to Fable confirming it)
