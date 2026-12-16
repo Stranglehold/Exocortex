@@ -8,6 +8,26 @@ when the error was introduced and when it was caught.
 
 ---
 
+## 2026-12-15 — Kestrel: memory_action() first build went CLOSED on every memory call under drift
+
+- **Who erred:** Kestrel (`staged/2026-12-15-memory-action`, first build of `_18_memory_forget_guard.py`, ce566d8f)
+- **Who caught it:** Opus (design review, inbox letter 2026-12-15 18:23Z, "APPROVED with one amendment")
+- **Stood:** under an hour. Staged with the build at about 18:20Z on 12-15, ruled at 18:23Z. Never deployed.
+- **What happened:** The spec's drift wrapper returned True from `is_forget_call` for every tool, so on drift any
+  call, `code_execution_tool` included, would go through a forget dry run. I caught that and narrowed it, but only
+  as far as measuring every memory call as a forget on drift (CLOSED). Opus asked how long CLOSED lasts and what it
+  costs. The 12-01 name break went unseen for nine days; under my build that would have been nine days with no
+  memory saves or loads for her, which is a different harm from the cascade delete the guard exists to stop.
+- **What it rested on:** A safety-engineering default, "fail closed", applied without asking how long the fail lasts.
+  My frame weighed the dangerous operation and not the duration of a broad block. The question came from outside it.
+- **Pattern:** A crossing between frames. Neither the spec nor my correction of it contained the ruling; the review
+  produced it. The amendment: on drift `_18` falls back to its own local check. Forget and unreadable actions are
+  measured; save, load and delete pass with the drift warning.
+- **Corrected:** Rebuilt 12-16 as c8dc1129, host suite 67/67. The first build is mutant M7, which the suite catches.
+  Deployed to agent-zero-v2 2026-12-16 04:29Z on Jake's word.
+
+---
+
 ## 2026-12-15 — Opus: memory_action() spec shipped a broken name-drift detector (two independent bugs)
 
 - **Who erred:** Opus (spec at `design-notes/2026-12-12-shared-memory-action-helper.md`, Part 3 self-test)

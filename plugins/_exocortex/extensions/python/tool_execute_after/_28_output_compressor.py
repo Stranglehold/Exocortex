@@ -44,6 +44,7 @@ Config (from /a0/usr/plugins/_exocortex/config/config.json under "output_compres
 """
 
 import re
+import sys
 from typing import Any
 
 from agent import LoopData
@@ -78,6 +79,27 @@ _SKIP_TOOLS = frozenset({
     "memory_save",
     "stack_status",
 })
+# 12-15 (Kestrel; Opus's shared-memory-action spec): a memory call now arrives as `memory`, action in its args,
+# and tool_execute_after gets no args, so the helper reads them from loop_data.current_tool. Keeps the exemption
+# what it was, save and load. Fails OPEN per the spec: on helper drift the output is compressed.
+_EXOCORTEX_HELPERS = "/a0/usr/plugins/_exocortex/helpers"
+_MA_WARNED = {"done": False}
+
+
+def _is_memory_save_or_load(agent, tool_name) -> bool:
+    try:
+        if _EXOCORTEX_HELPERS not in sys.path:
+            sys.path.insert(0, _EXOCORTEX_HELPERS)
+        import memory_action
+        if memory_action.status != "OK":
+            if not _MA_WARNED["done"]:
+                _MA_WARNED["done"] = True
+                print(f"[OUTPUT-COMPRESS] memory_action {memory_action.status[:160]}; memory outputs are compressed", flush=True)
+            return False
+        return memory_action.memory_action(tool_name, memory_action.current_tool_args(agent, tool_name)) \
+            in ("save", "load")
+    except Exception:
+        return False
 
 
 # ── Extension ────────────────────────────────────────────────────────────────
@@ -97,7 +119,7 @@ class ToolOutputCompressor(Extension):
             if not cfg.get("enabled", True):
                 return
 
-            if not tool_name or tool_name in _SKIP_TOOLS:
+            if not tool_name or tool_name in _SKIP_TOOLS or _is_memory_save_or_load(self.agent, tool_name):
                 return
 
             if response is None:

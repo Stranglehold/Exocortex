@@ -35,6 +35,7 @@ filter to the cascade, while delete_documents_by_query cascades over the whole s
 _find_related_docs_by_ids(removed_ids) with no filter), so a filtered forget was under-counted.
 """
 import math
+import sys
 
 from helpers.extension import Extension
 from helpers.errors import RepairableException
@@ -45,17 +46,48 @@ SAMPLE = 8              # matched entries quoted in the refusal, so she can see 
 LEGACY_TOOL = "memory_forget"   # the old per-action tool name; A0 still resolves it, and it always forgets
 UNIFIED_TOOL = "memory"         # the v2.12+ tool; it forgets when its action normalises to "forget"
 ACTION = "forget"
+_EXOCORTEX_HELPERS = "/a0/usr/plugins/_exocortex/helpers"   # memory_action.py lives there (12-15)
+_DRIFT_WARNED = {"done": False}
+_KNOWN_NON_FORGET = ("save", "load", "delete")   # actions the local fallback lets through on drift
 
 
-def is_forget_call(tool_name, tool_args) -> bool:
-    """True when A0 would run MemoryTool._forget for this call (plugins/_memory/tools/memory.py execute/_action)."""
+def _local_forget_verdict(tool_name, tool_args) -> bool:
+    """This guard's own normalisation (8024990c), the fallback when the shared helper is missing or reports
+    drift (Opus's amendment, 2026-12-15). True: the legacy forget name, a unified call whose action is forget,
+    or a unified call whose action cannot be read (CLOSED). False: not a memory call, or a unified call whose
+    action is a known non-forget (save, load, delete), which is not dangerous and passes."""
     name = str(tool_name or "")
     if name == LEGACY_TOOL:
         return True
     if name != UNIFIED_TOOL:
         return False
     action = (tool_args or {}).get("action") if isinstance(tool_args, dict) else None
-    return str(action or "").strip().lower().replace("-", "_") == ACTION
+    return str(action or "").strip().lower().replace("-", "_") not in _KNOWN_NON_FORGET
+
+
+def is_forget_call(tool_name, tool_args) -> bool:
+    """True when A0 would run MemoryTool._forget for this call (plugins/_memory/tools/memory.py execute/_action).
+
+    Since 12-15 this asks the shared helper, helpers/memory_action.py (Opus's spec, design-notes/2026-12-12-
+    shared-memory-action-helper.md). When the helper is missing or reports drift, it falls back to this guard's
+    own check (_local_forget_verdict): forgets and unreadable memory calls are measured (CLOSED); save, load
+    and delete pass, with the drift warning; other tools pass. Opus amended the spec to this on 12-15: CLOSED
+    for everything would have stopped all of her memory for the nine days of the 12-01 break.
+    """
+    try:
+        if _EXOCORTEX_HELPERS not in sys.path:
+            sys.path.insert(0, _EXOCORTEX_HELPERS)
+        import memory_action
+        state = memory_action.status
+    except Exception as e:
+        memory_action, state = None, "UNAVAILABLE: %s: %s" % (type(e).__name__, e)
+    if state != "OK":
+        if not _DRIFT_WARNED["done"]:
+            _DRIFT_WARNED["done"] = True
+            print(f"[FORGET-GUARD] memory_action {state[:160]}; using this guard's own check: forgets and "
+                  f"unreadable {UNIFIED_TOOL!r} calls are measured, save/load/delete pass", flush=True)
+        return _local_forget_verdict(tool_name, tool_args)
+    return memory_action.memory_action(tool_name, tool_args) == ACTION
 
 
 def cap_for(store_size: int) -> int:

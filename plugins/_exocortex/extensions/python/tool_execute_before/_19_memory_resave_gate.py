@@ -75,7 +75,8 @@ _EXOCORTEX_HELPERS = "/a0/usr/plugins/_exocortex/helpers"
 if _EXOCORTEX_HELPERS not in sys.path:
     sys.path.insert(0, _EXOCORTEX_HELPERS)
 
-TOOL = "memory_save"
+ACTION = "save"         # asked of helpers/memory_action.py since 12-15 (was TOOL = "memory_save")
+_DRIFT_WARNED = {"done": False}
 SIMILARITY = 0.9        # A20: the threshold _52's _is_duplicate applies store-wide
 # OFF 2026-09-24 (live finding, Kestrel). A0's relevance score is (1 + cos) / 2
 # (plugins/_memory/helpers/memory.py L612, on a FAISS IndexFlatIP), so 0.9 here is cosine 0.8,
@@ -179,7 +180,17 @@ def _unpack(item):
 class MemoryResaveGate(Extension):
 
     async def execute(self, tool_name: str = "", tool_args: dict | None = None, **kwargs) -> None:
-        if tool_name != TOOL:
+        try:
+            import memory_action                    # the helpers dir is on sys.path (module top)
+            state = memory_action.status
+        except Exception as e:
+            memory_action, state = None, "UNAVAILABLE: %s: %s" % (type(e).__name__, e)
+        if state != "OK":                           # fails OPEN (spec): a re-save is reversible
+            if not _DRIFT_WARNED["done"]:
+                _DRIFT_WARNED["done"] = True
+                print(f"[RESAVE-GATE] memory_action {state[:160]}; gate open, saves pass unchecked", flush=True)
+            return
+        if memory_action.memory_action(tool_name, tool_args) != ACTION:
             return
         removed = strip_harness_fields(tool_args)
         if removed:

@@ -32,6 +32,7 @@ if _EXOCORTEX_HELPERS not in sys.path:
     sys.path.insert(0, _EXOCORTEX_HELPERS)
 
 _SELFTEST_WARNED = {"done": False}
+_DRIFT_WARNED = {"done": False}
 
 
 class MemorySaveProvenance(Extension):
@@ -39,7 +40,20 @@ class MemorySaveProvenance(Extension):
 
     async def execute(self, response=None, **kwargs) -> None:
         try:
-            if kwargs.get("tool_name") != "memory_save":
+            try:
+                import memory_action
+                state = memory_action.status
+            except Exception as e:
+                memory_action, state = None, "UNAVAILABLE: %s: %s" % (type(e).__name__, e)
+            if state != "OK":                       # fails OPEN (spec): a missing stamp is data quality
+                if not _DRIFT_WARNED["done"]:
+                    _DRIFT_WARNED["done"] = True
+                    print(f"[MEM-PROV] memory_action {state[:160]}; saves go unstamped", flush=True)
+                return
+            # tool_execute_after gets no tool_args (agent.py); the helper reads them from loop_data.current_tool.
+            tool_name = kwargs.get("tool_name")
+            if memory_action.memory_action(tool_name, memory_action.current_tool_args(self.agent, tool_name)) \
+                    != "save":
                 return
             import memory_provenance as mp
 

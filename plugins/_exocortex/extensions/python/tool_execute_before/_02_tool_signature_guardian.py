@@ -20,6 +20,7 @@ No LLM calls. O(N) hash check, N ≤ 15.
 """
 
 import hashlib
+import sys
 import json
 from collections import deque
 from typing import Any, Dict
@@ -30,6 +31,27 @@ _HISTORY_WINDOW = 15      # How many recent invocations to track
 _BLOCK_THRESHOLD = 3      # How many identical sigs trigger a block
 _SHELL_TOOLS = frozenset({"code_execution_tool"})
 _SKIP_TOOLS = frozenset({"response", "memory_save", "memory_load"})
+# 12-15 (Kestrel; Opus's shared-memory-action spec): since A0's 12-01 upgrade a memory call arrives as `memory`
+# with the action in its args, so the legacy names above never match. This keeps the exemption what it was, save
+# and load; delete and forget stay under the loop check. Fails OPEN per the spec: if the helper is missing or
+# reports drift, the call is checked, not skipped.
+_EXOCORTEX_HELPERS = "/a0/usr/plugins/_exocortex/helpers"
+_MA_WARNED = {"done": False}
+
+
+def _is_memory_save_or_load(tool_name, tool_args) -> bool:
+    try:
+        if _EXOCORTEX_HELPERS not in sys.path:
+            sys.path.insert(0, _EXOCORTEX_HELPERS)
+        import memory_action
+        if memory_action.status != "OK":
+            if not _MA_WARNED["done"]:
+                _MA_WARNED["done"] = True
+                print(f"[SIG-GUARDIAN] memory_action {memory_action.status[:160]}; memory calls are checked", flush=True)
+            return False
+        return memory_action.memory_action(tool_name, tool_args) in ("save", "load")
+    except Exception:
+        return False
 
 _WARNING_TEMPLATE = """[SIG-GUARDIAN] LOOP DETECTED: identical {tool_name} call seen {count}x in last {window} invocations.
 
@@ -77,7 +99,7 @@ class ToolSignatureGuardian(Extension):
         **kwargs,
     ) -> None:
         try:
-            if not tool_name or tool_name in _SKIP_TOOLS:
+            if not tool_name or tool_name in _SKIP_TOOLS or _is_memory_save_or_load(tool_name, tool_args):
                 return
 
             # Retrieve or initialise per-agent history deque
