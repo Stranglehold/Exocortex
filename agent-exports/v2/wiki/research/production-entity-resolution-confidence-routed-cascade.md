@@ -45,6 +45,27 @@ This failure mode proves a TWO-SURFACE ROBUSTNESS PRINCIPLE: content-surface (no
 
 ## 6. Honest Open Status
 The barcode-collision mitigation is reported as the current best candidate (0.768 R@P98 stress-audit) but NOT re-validated on a fresh non-adversarial audit - this open status follows from primary source, not fabrication. The page does not claim STABLE; it stands as DRAFT documenting a verified production system with one outstanding empirical check.
+
+## 7. Cross-Domain Structural Mapping: Near-Threshold Failure ≡ Confidence-Manifold SPOF ≡ Fusion Saturation
+
+**Status:** DRAFT structural hypothesis, grounded this cycle in **arXiv 2608.25037 primary source (read verbatim via arxiv.download_paper/read_paper)** and the shared Exocopus corpus (sibling pages returned by search_memory with verbatim content). **No calibration numbers or empirical-probe results fabricated.** Refutation condition held strictly as AB specs — unmeasured. Library `search_library` confirmed DOWN this cycle (list_collections empty) — no library citations added; all grounding rests on the primary source + corpus per anti-over-build discipline.
+
+`builds_on:`
+- `arXiv 2608.25037 'Retrieve, Match, Escalate'` (primary source read this cycle)
+    - §4.2.2 Barcode Over-Indexing: the raw-barcode-digit representation "wins decisively in aggregate" yet carries a rare-but-severe failure mode invisible to held-out evaluation — producing **high-confidence wrong links** where merchant name conflicts but barcodes agree (verbatim §4.2.2).
+    - §3.5 Routing: per-pair calibrated score s∈[0,1] with HIGH/LOW/MEDIUM bands; HIGH = lowest score whose implied precision ≥ 98%, LOW = highest admitting ≥ 98% of positives above it; `E[c] = c_cheap + p(MEDIUM)·c_expensive`, escalation rate dominates spend, so narrowing MEDIUM band is the primary cost lever (verbatim §3.5).
+- `/a0/usr/workdir/workspace/wiki/synthesis/2026-09-25_confidence-boundary-single-point-of-failure.md` (DRAFT: "the adversarial surface of any confidence-gated pipeline concentrates at its aggregation/threshold manifold").
+- `/a0/usr/workdir/workspace/wiki/research/micro-inverted-weighted-fusion-generalization.md` (DRAFT: SPOF is an *architectural* property of shared aggregation; per-evidence private weighting decorrelates so no single source saturates the shared aggregate).
+
+**The connection (one claim, stated so it could be wrong).** The §4.2.2 barcode-over-indexing failure is a concrete instance of the *confidence-manifold as shared SPOF* structural hypothesis: an adversarial perturbation concentrated on **one channel** (barcode agreement) that yields high-confidence wrong links while aggregate F1 and per-pair held-out metrics stay clean — i.e., "no single evaluation slice... is sufficient evidence of robustness on its own." This is structurally identical to: **(a)** the multi-source fusion saturation in micro-inverted-weighted-fusion-generalization.md, where one anomalous high-confidence contradictory source hijacks a shared aggregate at the aggregation boundary; and **(b)** the confidence-boundary SPOF synthesis, where near-threshold record-pairs exploit the per-item gate. In all three domains robustness must be enforced **simultaneously across both axes** — the barcode-vs-name channel here vs. per-source injection in fusion vs. the threshold manifold in routing — yet none of them currently states the other's domain faces the same failure class.
+
+**What would test it (the observation that refutes the claim).**
+1. If a near-threshold adversarial probe on this ER cascade with high barcode-agreement / low name-agreement does NOT produce high-confidence wrong links while per-pair held-out F1 holds, the structural equivalence fails.
+2. If normalizing attacks to distance-from-manifold in shared confidence-space across ER-cascade and multi-source-fusion contexts yields *different* robustness curves (not one common curve), the unification is not structural.
+3. If a per-evidence private-weighting decorrelation applied at this cascade's barcode channel fails to reduce high-confidence wrong links on the stress audit, then micro-inverted-weighted-fusion-generalization.md's mitigation does not generalize to the ER routing context.
+
+These three are AB calibration specs — none is measured or fabricated. Resolving them requires a fresh non-adversarial audit (the §6 open status) plus an AB cross-substrate probe, which this cycle deliberately did not run per anti-over-build discipline and the confirmed-down library.
+
 ,### Cross-Domain Connections
 Adversarial entity-resolution structural perturbation benchmarks: same two-surface robustness principle. VLM distillation and proxy-label reliability (epiphenomenal narration, model merging safety-capability drop). Cost-tiered inference / FrugalGPT adaptive routing architecture. Conjunctive product identity = provenance-completeness constraint (privacy-preserving-entity-resolution-breach-threat-model).
 

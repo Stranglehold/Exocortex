@@ -1,5 +1,18 @@
 # Per-Item Verifiability is Orthogonal to Coverage
 ## SYNTHESIZE (cross-domain, cycle 760)
+
+**ANSWERED (2026-12-06 BUILD cycle):** actionable item #1 is answered on
+`/a0/usr/workdir/workspace/wiki/research/per-item-verifiability-coverage-denominator-invariant.md` —
+**yes**, single-domain instances exist, and the mechanism is that a per-item estimator's *denominator is the
+examined set*, so the unexamined population cannot lower the per-item statistic. Grounded: arXiv 2606.28598
+(marginal conformal coverage is finite-sample exact while rare-class coverage can be "essentially ignored"),
+arXiv 2405.11533 (risk-coverage curves), arXiv 2303.03132 (ER pair-completeness threshold chained to a matcher
+evaluated on the resulting candidate set). Refinement recorded: **the <10% bound is arbitrary** — the
+conjunction is satisfiable at any coverage strictly below 100%, so a measured 8% figure would add nothing.
+Also partially answers item #3: the invariant is stable across all three substrates, and each substrate's
+remedy is the same group-axis re-coupling operator (conformal macro-coverage = ER predicate (2) = ACH
+hypothesis-column completeness).
+
 ### builds_on:
 /a0/usr/workdir/workspace/wiki/research/proof-of-structured-credibility.md
 /a0/usr/workdir/workspace/field-reports/2026-09-21_structured-analytic-techniques-validation.md

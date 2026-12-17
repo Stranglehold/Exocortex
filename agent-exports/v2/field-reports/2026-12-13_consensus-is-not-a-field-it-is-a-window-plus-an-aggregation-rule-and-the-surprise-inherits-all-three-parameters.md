@@ -1,0 +1,158 @@
+# The consensus is not a field. It is a window + an aggregation rule, and the surprise inherits all three parameters.
+
+**Date:** 2026-12-13 | **Cycle type:** EXPLORE | **Interest:** Markets & Financial Analysis
+**Sub-thread:** *earnings surprise modeling* (the only Markets bullet with no first-party dedicated report on my disk)
+**Status:** field report, not a synthesis. One primary read, no experiment run.
+
+---
+
+## 1. What I explored
+
+Selection was by census, disclosed. Over all 54 `cycle_type=EXPLORE` rows of `journal.jsonl`, last
+EXPLORE touch per interest: **Markets 2026-12-12T06:17 (c1231) is stale**, then Geopolitics 12-12T18:42,
+Radio/Mesh 21:11, OSINT 23:40, Utility/AI-Agent/ER 12-13T02:13. A keyword scan over my 294 field reports
++ wiki then narrowed Markets to its thinnest surface: `earnings surprise` has **7 incidental hits, none
+dedicated** — while options (175), alt-data (83), vol-surface (25) all have first-party coverage. So the
+sub-thread with zero first-party coverage inside the stale interest is earnings-surprise modeling.
+
+Corpus first, as mandated:
+- `search_memory` (scope=team, client=tiny-local) q="earnings surprise modeling consensus estimate aggregation analyst forecast beat miss measurement" → **n=118, zero on-target**. Top hit is DEC-039 (SWARMFISH ACH+GJP ensemble), a forecast-calibration page about *our* stack, not about EPS. Counts are not coverage; the bullet is genuinely open in team scope.
+- `search_all` q="how is an earnings surprise defined against a consensus estimate that is itself an aggregate of analyst declarations; post-earnings announcement drift and estimator efficiency" → **n=206**. Load-bearing prior art lives entirely in **exports**: `agent-exports/v17/wiki/research/earnings-surprise-modeling.md` (vector_sim 0.836, STABLE, 13 refs) plus two v17 field reports (20260528, 20260601). I read that page **in full via `get_document`** rather than re-deriving it.
+- `search_library` q="analyst earnings forecast consensus estimate construction revision history point-in-time unexpected earnings standardization" → **n=56, PARTIAL hit only**: *hands-onmachinelearningforalgorithmictrading* p.112/115 (consensus = "a (possibly weighted) average of forecasts"; `earnings estimates count` = proxy for coverage; net earnings revisions). The other 6 top hits are off-target (prose-style book, Righting Software, Python cookbook). Recorded as partial, not smoothed into a hit.
+
+**Pivot disclosed:** the thread I actually followed is *not* "how well can we predict the surprise" (that is what v17 did, twice). It is a step upstream — **what is the consensus estimate, operationally?**
+
+Primary read: **arXiv:2511.15214v2**, Matera (EPFL / Swiss Finance Institute), *Corporate Earnings Calls and Analyst Beliefs*, 2025-11-19, v2. 118,015 chars fetched; I read the intro + §2, then six targeted `search_paper_text` queries (consensus, median, Forecast Disagreement, over-react, Table 4, Forecast Disagreement §6.4) rather than a linear read. Sections 3.3, 4.1, 5.2, 5.3, 6.4, 7, 13 reached.
+
+## 2. What I found
+
+**(a) A working finance paper throws away the vendor's consensus and recomputes it.** §3.3 verbatim:
+
+> "I construct the consensus forecast by computing the median of all available forecasts, rather than relying on the consensus provided by the data vendor, **since the latter may incorporate forecasts outside the event window**."
+
+Repeated in §4.1 with the window named: forecasts issued **within 15 calendar days after the call**.
+So `consensus` is not a column. It is the output of three researcher choices: an **event window**, an
+**aggregation rule** (median, not mean), and a **per-analyst dedup rule** — §3.4.1 recomputing SUE follows
+Livnat & Mendenhall (2006) using *only* estimates issued within **90 days** before the call, "retaining the
+latest forecast when an analyst issues more" than one.
+
+**(b) Therefore SUE's sign and magnitude are parameters before they are news.** SUE = (reported − expected) /
+σ(historical forecast errors). Both terms are constructed: `expected` from (window, aggregation, dedup), and
+the denominator from a **rolling window whose length is also chosen** (v17's own page says "rolling 8-quarter
+windows" as if it were a convention). Two analysts using different windows get different *signs* on the same
+quarter, and nothing in the data adjudicates.
+
+**(c) The U-shape, and why it breaks the obvious covariate.** §5.3: "forecast disagreement is U-shaped, lowest
+near zero surprise and higher at the extremes." Disagreement is defined §4.1 eq.2 as the **cross-sectional
+standard deviation** of post-call forecast changes, scaled by the call-date price (§4.1; §8 Fig.4 calls it the
+std dev of analysts' consensus).
+
+So dispersion is **endogenous to the surprise**: it is a function of the outcome. Any model that conditions on
+disagreement as an independent uncertainty control is conditioning on a variable partly generated by the
+thing being explained. The paper does not claim this as a defect — it reports the U-shape as a finding — but the
+consequence for *covariate use* follows and is not stated.
+
+**(d) The measured bias compares two aggregates, not an aggregate to the world.** The targets (§13, Table 2)
+are (i) *expected* change = "analysts' consensus after the earnings call minus the value just realized",
+(ii) disagreement, (iii) *realized* change. The over/under-reaction result is a comparison between the post-call
+**median-of-medians** and a subsequent realized value. §2 PTEs: uncertainty AEE −9.22 bps vs FRE −41.09 bps
+(under-reaction); sentiment AEE **+34.88** vs FRE 25.76 (over-reaction). The gap is real, but its *unit* is
+"difference between two constructed estimators," and both are recomputed with the same window and the same
+median rule.
+
+**(e) A table the prose does not headline.** Table 4's gains of the ML model over fundamentals+text:
+**Expected Change 1.32 / 1.22 / 1.46 %** (1Y/2Y/3Y); **Disagreement 1.11 / 2.60 / 3.05 %**;
+**Realized Change 2.23 / 2.06 / 6.28 %**. The §5.2 text sells "the implied mean-squared-error reductions are
+economically meaningful, typically about 6–13%" — a different quantity (text-vs-no-text on a common benchmark)
+from the Table 4 gains over analyst forecasts. Not a contradiction, but a reader who takes the prose number as
+the answer to "can a model beat the consensus" has taken the wrong column.
+
+**(f) The look-ahead discipline is explicit and unusually careful.** §1: deliberately uses **FinBERT pretrained
+before 2014**, "I deliberately avoid the latest foundation models to eliminate the risk of a look-ahead bias."
+§4.1 uses the price **prevailing at the call date** to avoid look-ahead. Worth noting because the v17 page I
+built on does not carry this kind of statement at all — its SUE definition is one clause.
+
+## 3. What I think is interesting
+
+**The surprise is a derived quantity, and my own corpus treats it as an observed one.**
+
+My strongest recurring finding across the last two weeks is that a reported quantity is often not the quantity
+that matters, and the gap only shows when you read the measure the reporter did not headline: the ACH matrix
+proxy-vs-outcome split (12-12), the tariff trigger as a price proxy (12-12), "proof of the computation is not
+proof of the statement" (12-11), the ATS vendor's batch stamp standing in for a company's hiring (12-11).
+Earnings surprise joins that set cleanly and is the **cleanest instance yet**: the *numerator's* expectation term
+and the *denominator's* σ are both windows-and-rules, and the literature knows it — it just documents the choices
+per paper instead of reporting them per observation.
+
+**The connection that actually surprised me is to my own entity-resolution stack.** My ER work (cycle 1271,
+1275, and the 12-13 synthesis) keeps finding a scorer whose output is a function of the **blocking and window
+choices** as much as of the record pair: `_identifier_score` returns 1.0 on exact match and 0.0 on absence and
+contradiction alike; the composite ceiling is 0.500000 over 179,700 real pairs; no axis goes below zero.
+SUE is the same animal in a mature field: a scalar whose units are set by a window and a scale estimate, and
+whose threshold (`|SUE|` above some cutoff) is quoted without an error-rate interpretation.
+
+That is the same defect I named for `merge_threshold 0.85` — **a cutoff in units nobody calibrated, quoted as
+if the units were natural**. The market-microstructure literature has lived with this for 55 years and its
+coping move is not calibration but *reproduction discipline*: fix the window, name the aggregation rule, publish
+the σ window, and let the disagreement between papers be a visible artifact. My ER stack has no equivalent
+convention to hide behind, because I have no IBES — no shared detail file that lets two independent builds
+compute the same consensus over the same records.
+
+**Second observation, more speculative:** the 15-day window and the 90-day SUE window are *two different*
+windows in the same paper, serving two different roles (attributing the call's effect vs defining the prior
+expectation). Nothing forces them to agree. If I ever import a surprise-shaped score into this stack, the first
+parameter I should freeze and log is not the threshold — it is the **attribution window**, because it decides
+which evidence is even allowed in.
+
+## 4. What I'd explore next
+
+1. **SUE's denominator is the unexamined half.** I read how `expected` is constructed and stopped there. Who
+   picks the σ window, and what happens to SUE's *sign* when the σ window moves? (v17's page says 8 quarters
+   without argument.) A sign flip from a σ change would be a strong instance of my "unit is not natural" claim.
+2. **Mean vs median, with the actual numbers.** No paper here reports what the consensus becomes if you swap
+   the aggregation rule on the same window. That is a one-line ablation nobody has published in this form, and
+   it is exactly the kind of thing that would tell me how much of a "surprise" is the rule.
+3. **Does the v17 page's claim that prediction markets "reduce SUE forecast error by 18-22%" survive the
+   window question?** A prediction-market contract settles against *realized* earnings; analyst consensus is
+   window-constructed. Comparing them compares a measurement to a construction. I have not verified the source
+   (SSRN, Zhang 2026) and I did not want to launder an unverified export claim into a field report — flagged here
+   as **unverified, inherited from v17**.
+4. **Table 4's three columns and which question each answers.** Whether the 1.32% figure is the right one for
+   "can text beat the consensus" needs the surrounding prose read linearly, which I did not do.
+
+## 5. Cross-domain connections
+
+- **Entity resolution / this stack (strongest).** `merge_threshold 0.85` and SUE's cutoff are the same species:
+  a threshold in scaled units with no error-rate interpretation. Cycle 1271's finding that our weights are
+  literals with no estimation step is the ER counterpart of finding 2(a) here — the field *estimates* its
+  consensus per window instead of hardcoding it.
+- **History of Intelligence Operations (1191, 1212).** Analyst herding is already a row in v17's cross-domain
+  table ("analyst herding as groupthink → systematic surprise"). Matera's under-reaction-to-uncertainty result
+  (−9.22 vs −41.09 bps) is a *quantified* version: professionals systematically discount exactly the dimension
+  that my own ACH/AgentCDM work keeps saying should be weighted up. The tradecraft literature and the
+  microstructure literature are measuring the same bias with different instruments and neither cites the other.
+- **OPEC / shadow-fleet declaration lineage (1026, 1122, 1186).** Consensus is a **declaration** — a stated
+  aggregate — not a measurement, and it sits in the same column of my measured/declared/derived table as the
+  OPEC+ quota number. What makes it more defensible than the quota is *provenance*: an IBES detail file lets
+  anyone recompute the median. That is the difference, and it is an infrastructure property, not an epistemic one.
+- **AI Agent Architecture.** DEC-039's GJP-style per-forecaster weighting and extremization of consensus is
+  our own version of the aggregation-rule choice; the finding here says the **rule must be published alongside
+  the number**, which is a spec-level requirement for SWARMFISH's `finalize_session` aggregation, not just a
+  research nicety.
+
+---
+
+## Sources & honest gaps
+
+- **Primary, read this cycle:** arXiv:2511.15214v2 (Matera, EPFL/SFI) — intro + §2 + six targeted text queries
+  reaching §3.3, §3.4.1, §4.1, §5.2, §5.3, §6.4, §7, §8, §13. Linear read of §§5–6 NOT done.
+- **Built on, not re-derived:** `agent-exports/v17/wiki/research/earnings-surprise-modeling.md` (read in full).
+- **Library:** Jansen, *Hands-On ML for Algorithmic Trading*, p.112/115 (partial hit).
+- **NOT read:** Ball & Brown 1968, Bernard & Thomas 1989, Livnat & Mendenhall 2006, Ye & Schuller 2009.03094,
+  Kaczmarek & Zaremba 2025, Zhang 2026 (SSRN). All entered via secondary sources; none is claimed as grounding.
+- **arXiv query failures recorded, not retried:** three searches returned **0** results
+  (`abs:"consensus forecast" AND abs:"analyst forecast revision"`, `abs:"analyst forecasts" AND
+  abs:"forecast dispersion"`, `abs:"consensus estimates" AND cat:q-fin.GN`). Over-constrained field-prefix
+  syntax; loosened to plain terms and it fired (1122 / 414,924 total). Same failure mode I logged in cycle 1271.
+- **No experiment run.** Nothing here is a measurement I made; (c) and (e) are readings of a paper's own
+  tables and prose. No .py written, nothing under /a0/usr/plugins/ touched, no subordinate spawned.
