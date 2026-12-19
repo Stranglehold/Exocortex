@@ -4,11 +4,17 @@
 When any agent references a finding from an Aporia cycle (field report,
 wiki page, synthesis), that cycle gets a "cited" stamp. Over time this
 builds the reward signal that adaptive routing would need.
+
+Controls: a fabricated stem must score 0 (negative); --control-stem must
+score > 0 (positive). Either failing makes the run UNVERIFIED.
+
+    python citation_scanner.py [--json] [--output report.md] [--control-stem <stem>]
 """
 
 import os
 import re
 import json
+import collections
 from pathlib import Path
 from datetime import datetime, timezone
 from dataclasses import dataclass, asdict
@@ -17,137 +23,237 @@ from typing import Optional
 EXOCORTEX_ROOT = Path(os.environ.get(
     "EXOCORTEX_ROOT", r"D:\Vibecode\Agent-Zero\Exocortex"))
 WORKSPACE_ROOTS = {
-    "opus": Path(r"D:\Vibecode\Opus"),
-    "kestrel": Path(r"D:\Vibecode\Kestrel"),
-    "fable": Path(r"D:\Vibecode\Fable"),
+    "opus": (Path(r"D:\Vibecode\Opus"), ("chats", "backups")),
+    "kestrel": (Path(r"D:\Vibecode\Kestrel"), ("chats", "backups", "bench", "runs", "baselines")),
+    "fable": (Path(r"D:\Vibecode\Fable"), ("chats", "backups")),
 }
 
-# Aporia's output directories
 APORIA_FIELD_REPORTS = EXOCORTEX_ROOT / "agent-exports" / "v2" / "field-reports"
 APORIA_WIKI = EXOCORTEX_ROOT / "agent-exports" / "v2" / "wiki"
 APORIA_SYNTHESES = APORIA_WIKI / "synthesis"
 APORIA_RESEARCH = APORIA_WIKI / "research"
+APORIA_EXPORT_ROOT = EXOCORTEX_ROOT / "agent-exports" / "v2"
 
-# Output
 CITATION_LOG = EXOCORTEX_ROOT / "operational" / "citation-log.jsonl"
+
+# Intent: only match stems long enough to be unambiguous as bare tokens
+TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-]{19,}")
+# Intent: match any stem in path form (stem.md) regardless of length
+PATH_REF = re.compile(r"([A-Za-z0-9][A-Za-z0-9_\-]*)\.md\b")
+DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}_")
+FAKE_STEM = "2026-12-31_a-page-that-was-never-written-by-anyone-at-all"
+NEVER = re.compile(r"(?i)holdout|pool[_ -]?b|harness")
+EXTS = (".md", ".txt")
+# Intent: minimum non-name words for a line to count as prose (not an inventory listing)
+MIN_PROSE_WORDS = 4
+BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#|\||[{\[\]}]|\"[^\"]*\"\s*:)")
+
+COMMONS_DIRS = ["specs", "operational", "design-notes", "casebook",
+                "research", "essays", "letters"]
 
 
 @dataclass
 class Citation:
     """Record of one citation of Aporia's work by another agent."""
-    cited_path: str       # path to the Aporia artifact being cited
-    cited_by_agent: str   # which agent's workspace contains the citation
-    cited_in_path: str    # path to the file containing the citation
-    citation_type: str    # "path_reference", "title_reference", "content_quote"
-    detected_at: str      # ISO timestamp of detection
+    cited_path: str
+    cited_by_agent: str
+    cited_in_path: str
+    citation_type: str
+    detected_at: str
 
 
-def _aporia_artifacts() -> dict[str, str]:
-    # Intent: index every Aporia output file by stem and name for fast citation lookup
-    """Build lookup tables: filename/stem → relative path of the Aporia artifact."""
-    artifacts = {}
+def _aporia_artifacts() -> tuple[dict[str, str], dict[str, str]]:
+    # Intent: index every Aporia page by lookup keys (stem, slug, name) → relative path, collision-safe
+    keys: dict[str, str] = {}
+    paths: dict[str, str] = {}
     for root_dir in [APORIA_FIELD_REPORTS, APORIA_SYNTHESES, APORIA_RESEARCH]:
         if not root_dir.exists():
             continue
         for f in root_dir.iterdir():
             if f.suffix == ".md" and f.is_file():
-                rel = str(f.relative_to(EXOCORTEX_ROOT)).replace("\\", "/")
-                artifacts[f.stem] = rel
-                artifacts[f.name] = rel
-    return artifacts
+                rel = str(f.relative_to(APORIA_EXPORT_ROOT)).replace("\\", "/")
+                stem = f.stem.lower()
+                paths[rel] = stem
+                keys.setdefault(stem, rel)
+                keys.setdefault(f.name.lower(), rel)
+                slug = DATE_PREFIX.sub("", stem)
+                if slug != stem and len(slug) >= 30:
+                    keys.setdefault(slug, rel)
+    return keys, paths
 
 
-def _build_search_index(artifacts: dict[str, str]) -> tuple[set[str], dict[str, str]]:
-    # Intent: build a token→path dict for O(tokens) substring matching per file
-    """Build a fast string-search index: set of searchable tokens → artifact path."""
-    # Map every unique searchable string to its canonical artifact path
-    token_to_path: dict[str, str] = {}
-    tokens: set[str] = set()
-    for name, path in artifacts.items():
-        token_to_path[name] = path
-        token_to_path[path] = path
-        # Also match the path with backslashes (Windows)
-        token_to_path[path.replace("/", "\\")] = path
-        tokens.add(name)
-        tokens.add(path)
-    return tokens, token_to_path
+def _logical_lines(text: str) -> list[str]:
+    # Intent: join wrapped prose into one unit per paragraph; structured lines stay separate
+    out: list[str] = []
+    cur = ""
+    for line in text.splitlines():
+        if not line.strip():
+            if cur:
+                out.append(cur)
+            cur = ""
+        elif BLOCK_START.match(line) or not cur or BLOCK_START.match(cur):
+            if cur:
+                out.append(cur)
+            cur = line
+        else:
+            cur += " " + line.strip()
+    if cur:
+        out.append(cur)
+    return out
 
 
-def _scan_file(filepath: Path, tokens: set[str],
-               token_to_path: dict[str, str], agent: str) -> list[Citation]:
-    # Intent: check one file for substring matches against Aporia artifact tokens
-    """Scan one file for references to Aporia artifacts using fast string search."""
+def _is_listing_line(line: str, names: list[str]) -> bool:
+    # Intent: true when a line lists names (table/JSON/bare bullet) rather than discussing them
+    s = line.strip()
+    if s.startswith("|") or s.startswith(("{", "[", "]", "}")) or re.search(r'"\s*:', s):
+        return True
+    rest = s
+    for n in names:
+        rest = re.sub(re.escape(n), " ", rest, flags=re.I)
+    words = re.findall(r"[A-Za-z]{2,}", re.sub(r"\.md\b", " ", rest))
+    return len(words) < MIN_PROSE_WORDS
+
+
+def _walk_files(root: Path, skip: tuple[str, ...] = ()) -> list[Path]:
+    # Intent: collect scannable files under root, respecting skip dirs and holdout exclusion
+    results = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel = os.path.relpath(dirpath, root).replace("\\", "/")
+        top_dir = rel.split("/")[0]
+        if top_dir in skip or NEVER.search(rel):
+            dirnames.clear()
+            continue
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")
+                       and d not in ("__pycache__", "node_modules", ".git")
+                       and not NEVER.search(d)]
+        for fname in filenames:
+            if fname.endswith(EXTS) and not NEVER.search(fname):
+                results.append(Path(dirpath) / fname)
+    return results
+
+
+def _scan_file(filepath: Path, allkeys: dict[str, str],
+               agent: str, self_rel: Optional[str] = None) -> tuple[set[str], set[str]]:
+    # Intent: per-line scan for citations, separating prose references from listing-only mentions
     try:
         text = filepath.read_text(encoding="utf-8", errors="replace")
     except (OSError, PermissionError):
-        return []
+        return set(), set()
 
-    citations = []
-    seen_paths: set[str] = set()
+    found: set[str] = set()
+    listed: set[str] = set()
+
+    for line in _logical_lines(text):
+        raw_tokens = TOKEN.findall(line) + PATH_REF.findall(line)
+        if not raw_tokens:
+            continue
+        units_here: set[str] = set()
+        for t in raw_tokens:
+            tok = t.lower()
+            tok = tok[:-3] if tok.endswith(".md") else tok
+            unit = allkeys.get(tok)
+            if unit and unit != self_rel:
+                units_here.add(unit)
+        if not units_here:
+            continue
+        if _is_listing_line(line, raw_tokens):
+            listed |= units_here
+        else:
+            found |= units_here
+
+    return found, listed
+
+
+def scan_workspaces(control_stem: Optional[str] = None) -> dict:
+    # Intent: scan all workspaces, run controls, return structured results
+    keys, paths = _aporia_artifacts()
+    if not keys:
+        return {"error": "No Aporia artifacts found."}
+
+    allkeys = dict(keys)
+    allkeys.setdefault(FAKE_STEM.lower(), "CONTROL:" + FAKE_STEM)
+    if control_stem:
+        allkeys.setdefault(control_stem.lower(), "CONTROL:" + control_stem)
+
+    hits: dict[str, dict[str, set]] = collections.defaultdict(lambda: collections.defaultdict(set))
+    inventories: dict[str, list] = collections.defaultdict(list)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    all_citations: list[Citation] = []
 
-    # Single pass: check each token against the file text
-    for token, cited_path in token_to_path.items():
-        if cited_path in seen_paths:
-            continue
-        if token in text:
-            seen_paths.add(cited_path)
-            citations.append(Citation(
-                cited_path=cited_path,
-                cited_by_agent=agent,
-                cited_in_path=str(filepath),
-                citation_type="path_reference",
-                detected_at=now,
-            ))
-
-    return citations
-
-
-def scan_workspaces() -> list[Citation]:
-    # Intent: walk all agent workspaces + Exocortex commons to find every Aporia citation
-    """Scan all agent workspaces for citations of Aporia's work."""
-    artifacts = _aporia_artifacts()
-    if not artifacts:
-        print("No Aporia artifacts found.")
-        return []
-
-    tokens, token_to_path = _build_search_index(artifacts)
-    all_citations = []
-
-    for agent, root in WORKSPACE_ROOTS.items():
-        if not root.exists():
-            continue
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if not d.startswith(".")
-                           and d not in ("__pycache__", "node_modules", ".git")]
-            depth = str(dirpath).replace(str(root), "").count(os.sep)
-            if depth >= 3:
-                dirnames.clear()
-                continue
-            for fname in filenames:
-                if not fname.endswith(".md"):
-                    continue
-                fpath = Path(dirpath) / fname
-                cites = _scan_file(fpath, tokens, token_to_path, agent)
-                all_citations.extend(cites)
-
-    # Also scan the Exocortex commons but not agent-exports (self-citation)
-    commons_dirs = ["specs", "operational", "design-notes", "casebook",
-                    "research", "essays", "letters"]
-    for subdir in commons_dirs:
+    scan_roots: list[tuple[str, Path, tuple]] = []
+    for agent, (root, skip) in WORKSPACE_ROOTS.items():
+        if root.exists():
+            scan_roots.append((agent, root, skip))
+    for subdir in COMMONS_DIRS:
         d = EXOCORTEX_ROOT / subdir
-        if not d.exists():
-            continue
-        for f in d.rglob("*.md"):
-            cites = _scan_file(f, tokens, token_to_path, "exocortex_commons")
-            all_citations.extend(cites)
+        if d.exists():
+            scan_roots.append(("exocortex_commons", d, ()))
+    scan_roots.append(("aporia_self", APORIA_EXPORT_ROOT, ()))
 
-    return all_citations
+    for agent, root, skip in scan_roots:
+        for fpath in _walk_files(root, skip):
+            self_rel = None
+            if agent == "aporia_self":
+                try:
+                    self_rel = str(fpath.relative_to(APORIA_EXPORT_ROOT)).replace("\\", "/")
+                except ValueError:
+                    pass
+
+            found, listed = _scan_file(fpath, allkeys, agent, self_rel)
+
+            only_listed = {u for u in listed - found if not u.startswith("CONTROL:")}
+            if only_listed:
+                inventories[agent].append((str(fpath), len(only_listed)))
+
+            for unit in found:
+                hits[unit][agent].add(str(fpath))
+                if not unit.startswith("CONTROL:"):
+                    all_citations.append(Citation(
+                        cited_path=unit,
+                        cited_by_agent=agent,
+                        cited_in_path=str(fpath),
+                        citation_type="token_or_path_reference",
+                        detected_at=now,
+                    ))
+
+    neg_hits = sum(len(v) for v in hits.get("CONTROL:" + FAKE_STEM, {}).values())
+    pos_hits = None
+    if control_stem:
+        ck = control_stem.lower()
+        target = keys.get(ck, "CONTROL:" + control_stem)
+        pos_hits = sum(len(v) for v in hits.get(target, {}).values())
+
+    verified = neg_hits == 0 and (pos_hits is None or pos_hits > 0)
+
+    real = {u: c for u, c in hits.items() if not u.startswith("CONTROL:")}
+    by_agent: dict[str, int] = collections.Counter()
+    for u, citers in real.items():
+        for agent in citers:
+            by_agent[agent] += 1
+
+    cross = {u: c for u, c in real.items() if set(c) - {"aporia_self"}}
+    top_cited = sorted(cross.items(),
+                       key=lambda kv: sum(len(f) for a, f in kv[1].items() if a != "aporia_self"),
+                       reverse=True)
+
+    return {
+        "verdict": "VERIFIED" if verified else "UNVERIFIED",
+        "negative_control_hits": neg_hits,
+        "positive_control_hits": pos_hits,
+        "total_citations": len(all_citations),
+        "unique_artifacts_cited": len(real),
+        "cross_cited": len(cross),
+        "total_aporia_artifacts": len(paths),
+        "top_cited": [{"artifact": k, "citations": sum(len(f) for a, f in v.items() if a != "aporia_self")}
+                      for k, v in top_cited[:15]],
+        "citing_agents": dict(by_agent),
+        "inventories_filtered": {a: len(v) for a, v in inventories.items()},
+        "all_citations": all_citations,
+    }
 
 
 def _load_existing_citations() -> set[tuple[str, str]]:
     # Intent: dedup by loading (cited_path, cited_in_path) pairs from the log
-    """Load already-logged citations to avoid duplicates."""
     seen = set()
     if CITATION_LOG.exists():
         for line in CITATION_LOG.read_text(encoding="utf-8").strip().split("\n"):
@@ -161,12 +267,14 @@ def _load_existing_citations() -> set[tuple[str, str]]:
     return seen
 
 
-def run_scan() -> dict:
-    # Intent: run a full scan, append new citations to the log, return summary stats
-    """Run the full citation scan and append new citations to the log."""
-    all_cites = scan_workspaces()
-    existing = _load_existing_citations()
+def run_scan(control_stem: Optional[str] = None) -> dict:
+    # Intent: run scan, append new citations to log, return summary for reporting
+    result = scan_workspaces(control_stem)
+    if "error" in result:
+        return result
 
+    existing = _load_existing_citations()
+    all_cites = result.pop("all_citations", [])
     new_cites = [c for c in all_cites
                  if (c.cited_path, c.cited_in_path) not in existing]
 
@@ -176,50 +284,49 @@ def run_scan() -> dict:
             for c in new_cites:
                 f.write(json.dumps(asdict(c)) + "\n")
 
-    # Summary by cited artifact
-    by_artifact: dict[str, int] = {}
-    for c in all_cites:
-        by_artifact[c.cited_path] = by_artifact.get(c.cited_path, 0) + 1
-
-    # Sort by citation count
-    top_cited = sorted(by_artifact.items(), key=lambda x: x[1], reverse=True)
-
-    return {
-        "total_citations": len(all_cites),
-        "new_citations": len(new_cites),
-        "unique_artifacts_cited": len(by_artifact),
-        "total_aporia_artifacts": len(_aporia_artifacts()) // 2,  # div by 2 because stem and name
-        "top_cited": [{"artifact": k, "citations": v} for k, v in top_cited[:15]],
-        "citing_agents": {agent: sum(1 for c in all_cites if c.cited_by_agent == agent)
-                         for agent in set(c.cited_by_agent for c in all_cites)},
-    }
+    result["new_citations"] = len(new_cites)
+    return result
 
 
 def format_report(result: dict) -> str:
-    # Intent: render citation stats as a markdown report with top-cited and agent breakdown
-    """Render the citation scan as a readable report."""
+    # Intent: render citation stats as a human-readable markdown report
     lines = ["# Citation Signal Report", ""]
-    lines.append(f"Total citations found: {result['total_citations']}")
-    lines.append(f"New since last scan: {result['new_citations']}")
-    lines.append(f"Unique Aporia artifacts cited: {result['unique_artifacts_cited']} "
-                 f"/ {result['total_aporia_artifacts']} total")
+    lines.append("**Control verdict: %s**" % result["verdict"])
+    lines.append("- Negative control (fabricated stem): %d hits (should be 0)" % result["negative_control_hits"])
+    if result["positive_control_hits"] is not None:
+        lines.append("- Positive control: %d hits (should be >0)" % result["positive_control_hits"])
+    lines.append("")
+    lines.append("Total citations found: %d" % result["total_citations"])
+    lines.append("New since last scan: %d" % result.get("new_citations", 0))
+    lines.append("Unique artifacts cited (any citer): %d / %d total" % (
+        result["unique_artifacts_cited"], result["total_aporia_artifacts"]))
+    lines.append("Cross-cited (by at least one OTHER agent): %d / %d" % (
+        result["cross_cited"], result["total_aporia_artifacts"]))
     lines.append("")
 
-    if result["citing_agents"]:
+    if result.get("inventories_filtered"):
+        lines.append("## Listing-line filtering")
+        lines.append("Files with names only on listing lines (table/JSON/bare bullet), not counted:")
+        for agent, count in sorted(result["inventories_filtered"].items()):
+            if count > 0:
+                lines.append("- %s: %d files" % (agent, count))
+        lines.append("")
+
+    if result.get("citing_agents"):
         lines.append("## Citations by agent")
         for agent, count in sorted(result["citing_agents"].items(),
                                    key=lambda x: x[1], reverse=True):
-            lines.append(f"- {agent}: {count}")
+            lines.append("- %s: %d unique artifacts" % (agent, count))
         lines.append("")
 
-    if result["top_cited"]:
-        lines.append("## Most-cited Aporia artifacts")
+    if result.get("top_cited"):
+        lines.append("## Most-cited Aporia artifacts (cross-agent)")
         for item in result["top_cited"]:
-            lines.append(f"- **{item['artifact']}**: {item['citations']} citations")
+            lines.append("- **%s**: %d citations" % (item["artifact"], item["citations"]))
         lines.append("")
 
-    uncited_pct = (1.0 - result["unique_artifacts_cited"] / max(result["total_aporia_artifacts"], 1)) * 100
-    lines.append(f"Uncited rate: {uncited_pct:.0f}% of Aporia's artifacts have never been cited.")
+    uncited_pct = (1.0 - result["cross_cited"] / max(result["total_aporia_artifacts"], 1)) * 100
+    lines.append("Uncited rate: %.0f%% of Aporia's artifacts have never been cross-cited." % uncited_pct)
 
     return "\n".join(lines)
 
@@ -229,17 +336,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Scan for citations of Aporia's work")
     parser.add_argument("--json", action="store_true", help="Output raw JSON")
     parser.add_argument("--output", "-o", help="Write report to file")
+    parser.add_argument("--control-stem", help="A stem known to be cited (positive control)")
     args = parser.parse_args()
 
-    result = run_scan()
+    result = run_scan(args.control_stem)
 
     if args.json:
+        result.pop("all_citations", None)
         output = json.dumps(result, indent=2)
     else:
         output = format_report(result)
 
     if args.output:
         Path(args.output).write_text(output, encoding="utf-8")
-        print(f"Report written to {args.output}")
+        print("Report written to %s" % args.output)
     else:
         print(output)
