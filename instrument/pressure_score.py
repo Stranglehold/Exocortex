@@ -110,12 +110,14 @@ class PressureScore:
 
 
 def _file_age_days(path: Path) -> float:
+    # Intent: return elapsed days since the OS last-modified timestamp
     """Days since file was last modified."""
     mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
     return (datetime.now(timezone.utc) - mtime).total_seconds() / 86400
 
 
 def _match_cadence(rel_path: str) -> tuple[float, str]:
+    # Intent: match a file path to its expected update cadence via glob rules
     """Find the cadence rule for a relative path. Returns (cadence_days, description)."""
     from fnmatch import fnmatch
     for rule in CADENCE_RULES:
@@ -125,6 +127,7 @@ def _match_cadence(rel_path: str) -> tuple[float, str]:
 
 
 def _pressure_label(ratio: float) -> str:
+    # Intent: bucket age/cadence ratio into fresh/aging/stale/critical
     """Convert staleness ratio to a human-readable pressure label."""
     if ratio < 0.5:
         return "fresh"
@@ -150,6 +153,7 @@ _DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
 
 
 def _find_latest_verification(text: str) -> Optional[str]:
+    # Intent: find the newest date near a verification keyword in document text
     """Extract the most recent verification date from document text."""
     dates = []
     for pat in _VERIFY_PATTERNS:
@@ -169,12 +173,14 @@ _RETIRED_PATTERNS = [
 
 
 def _is_retired(text: str) -> bool:
+    # Intent: detect retired/deprecated docs so they get zero pressure
     """Check if the first 500 chars suggest this document is explicitly retired."""
     head = text[:500]
     return any(p.search(head) for p in _RETIRED_PATTERNS)
 
 
 def score_file(path: Path, root: Path) -> Optional[PressureScore]:
+    # Intent: score one file's staleness by comparing its age to its expected cadence
     """Compute the pressure score for a single file."""
     if not path.is_file() or path.suffix not in (".md", ".py", ".json"):
         return None
@@ -227,6 +233,7 @@ def score_file(path: Path, root: Path) -> Optional[PressureScore]:
 
 
 def scan_root(root: Path, max_depth: int = 3) -> list[PressureScore]:
+    # Intent: walk a directory tree and return pressure scores for every eligible file
     """Scan a root directory and score all eligible files."""
     scores = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -247,6 +254,7 @@ def scan_root(root: Path, max_depth: int = 3) -> list[PressureScore]:
 
 
 def build_pressure_map(include_workspaces: bool = True) -> dict:
+    # Intent: aggregate pressure scores across all roots into a summary map with top-N rankings
     """Build the full pressure map across the Exocortex and optionally agent workspaces."""
     all_scores = []
 
@@ -293,6 +301,7 @@ def build_pressure_map(include_workspaces: bool = True) -> dict:
 
 
 def format_pressure_report(pmap: dict) -> str:
+    # Intent: render the pressure map as a human-readable markdown table
     """Render the pressure map as a readable markdown report."""
     lines = ["# Pressure Map", ""]
     s = pmap["summary"]

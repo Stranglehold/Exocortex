@@ -43,6 +43,7 @@ class Citation:
 
 
 def _aporia_artifacts() -> dict[str, str]:
+    # Intent: index every Aporia output file by stem and name for fast citation lookup
     """Build lookup tables: filename/stem → relative path of the Aporia artifact."""
     artifacts = {}
     for root_dir in [APORIA_FIELD_REPORTS, APORIA_SYNTHESES, APORIA_RESEARCH]:
@@ -57,6 +58,7 @@ def _aporia_artifacts() -> dict[str, str]:
 
 
 def _build_search_index(artifacts: dict[str, str]) -> tuple[set[str], dict[str, str]]:
+    # Intent: build a token→path dict for O(tokens) substring matching per file
     """Build a fast string-search index: set of searchable tokens → artifact path."""
     # Map every unique searchable string to its canonical artifact path
     token_to_path: dict[str, str] = {}
@@ -73,6 +75,7 @@ def _build_search_index(artifacts: dict[str, str]) -> tuple[set[str], dict[str, 
 
 def _scan_file(filepath: Path, tokens: set[str],
                token_to_path: dict[str, str], agent: str) -> list[Citation]:
+    # Intent: check one file for substring matches against Aporia artifact tokens
     """Scan one file for references to Aporia artifacts using fast string search."""
     try:
         text = filepath.read_text(encoding="utf-8", errors="replace")
@@ -101,6 +104,7 @@ def _scan_file(filepath: Path, tokens: set[str],
 
 
 def scan_workspaces() -> list[Citation]:
+    # Intent: walk all agent workspaces + Exocortex commons to find every Aporia citation
     """Scan all agent workspaces for citations of Aporia's work."""
     artifacts = _aporia_artifacts()
     if not artifacts:
@@ -142,6 +146,7 @@ def scan_workspaces() -> list[Citation]:
 
 
 def _load_existing_citations() -> set[tuple[str, str]]:
+    # Intent: dedup by loading (cited_path, cited_in_path) pairs from the log
     """Load already-logged citations to avoid duplicates."""
     seen = set()
     if CITATION_LOG.exists():
@@ -157,6 +162,7 @@ def _load_existing_citations() -> set[tuple[str, str]]:
 
 
 def run_scan() -> dict:
+    # Intent: run a full scan, append new citations to the log, return summary stats
     """Run the full citation scan and append new citations to the log."""
     all_cites = scan_workspaces()
     existing = _load_existing_citations()
@@ -190,6 +196,7 @@ def run_scan() -> dict:
 
 
 def format_report(result: dict) -> str:
+    # Intent: render citation stats as a markdown report with top-cited and agent breakdown
     """Render the citation scan as a readable report."""
     lines = ["# Citation Signal Report", ""]
     lines.append(f"Total citations found: {result['total_citations']}")
