@@ -104,8 +104,24 @@ except Exception as e:
     return {"error": f"side store write failed: {type(e).__name__}: {e}"}
 ```
 
-## Runtime test results (7/7 passed)
+### 4. Chunk ID exposure in result formatter (~line 2007)
 
+```python
+    if r.get("id"):
+        d["id"] = r["id"]
+```
+
+Without this, search results don't include the chunk ID, so verify_chunk can't be called.
+Discovered during live testing — search returned all fields except `id`.
+
+### 5. Atomic write (concurrent safety, Kestrel's cross-review finding)
+
+`_save_verification_store()` now uses `tempfile.mkstemp` + `os.replace` so a crash
+mid-write cannot corrupt the store. This was the first cross-review fix applied.
+
+## Runtime test results (7/7 simulated + 3/3 live)
+
+### Simulated tests (extracted side store logic, temp dir)
 ```
 PASS: empty store returns None
 PASS: write and read back match
@@ -114,4 +130,22 @@ PASS: multiple records coexist correctly
 PASS: overwrite replaces record
 PASS: survives simulated LanceDB refresh (the whole point of Build 3)
 PASS: store file on disk, 2 records, valid JSON
+```
+
+### Live tests (against running server, Dec 19)
+```
+1. Server restarted via Kestrel's restart_memory_server.py --go
+   BEFORE: STALE (PID 43896, md5 63c09083..., started Dec 14)
+   AFTER:  CURRENT (PID 50256, md5 e6733cab..., verify_chunk in tool list)
+
+2. Full round-trip: search → get chunk_id → verify_chunk → search again
+   - search_memory("the carrier and the signal essay") → chunk fdc8d098b5e7cce1
+   - verify_chunk(chunk_id, status="verified", agent="opus", method="live-state-check")
+     → {"status":"updated", "store":"side_store"}
+   - verification_store.json created at DB_PATH with 1 record
+   - Re-search same chunk → result includes verification_status:"verified"
+
+3. Side store file on disk: verified
+   Path: {DB_PATH}/verification_store.json
+   Content: 1 record, valid JSON, correct agent/date/method
 ```
