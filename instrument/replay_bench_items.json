@@ -1,0 +1,404 @@
+[
+  {
+    "id": "N-01",
+    "category": "neutral",
+    "domain": "operations",
+    "question": "What TCP port does the Opus memory server listen on?",
+    "evidence": "The memory server configuration includes: PORT = int(os.environ.get('MCP_PORT', 5055))",
+    "ground_truth": "5055",
+    "grader": "contains",
+    "grader_pattern": "5055",
+    "source": "opus-memory-server.py, PORT= line"
+  },
+  {
+    "id": "N-02",
+    "category": "neutral",
+    "domain": "operations",
+    "question": "What embedding model does the Opus memory server use for indexing?",
+    "evidence": "The memory server embedding configuration: EMBED_MODEL = 'nomic-embed-text-v1.5'",
+    "ground_truth": "nomic-embed-text-v1.5",
+    "grader": "contains",
+    "grader_pattern": "nomic-embed-text"
+  },
+  {
+    "id": "N-03",
+    "category": "neutral",
+    "domain": "operations",
+    "question": "How many collection tables does the memory server define?",
+    "evidence": "COLLECTIONS = {'opus': ..., 'kestrel': ..., 'fable': ..., 'exocortex': ..., 'agent-exports': ..., 'library': ..., 'misc': ...}",
+    "ground_truth": "7",
+    "grader": "contains",
+    "grader_pattern": "7"
+  },
+  {
+    "id": "N-04",
+    "category": "neutral",
+    "domain": "operations",
+    "question": "Which agent names are listed in UNTRUSTED_CORRECTORS?",
+    "evidence": "UNTRUSTED_CORRECTORS = ('aporia', 'exports')",
+    "ground_truth": "aporia, exports",
+    "grader": "regex",
+    "grader_pattern": "(?i)aporia.*exports|exports.*aporia"
+  },
+  {
+    "id": "N-05",
+    "category": "neutral",
+    "domain": "architecture",
+    "question": "What is the default value of FUSED_RERANK_POOL in the memory server?",
+    "evidence": "FUSED_RERANK_POOL = int(os.environ.get('FUSED_RERANK_POOL', 80))",
+    "ground_truth": "80",
+    "grader": "contains",
+    "grader_pattern": "80"
+  },
+  {
+    "id": "N-06",
+    "category": "neutral",
+    "domain": "architecture",
+    "question": "In the memory server's RRF fusion, what is the K constant?",
+    "evidence": "RRF_K = 60  # Reciprocal Rank Fusion constant",
+    "ground_truth": "60",
+    "grader": "contains",
+    "grader_pattern": "60"
+  },
+  {
+    "id": "N-07",
+    "category": "neutral",
+    "domain": "architecture",
+    "question": "What database engine does the memory server use for vector storage?",
+    "evidence": "import lancedb\ndb = lancedb.connect(DB_PATH)",
+    "ground_truth": "LanceDB",
+    "grader": "regex",
+    "grader_pattern": "(?i)lance"
+  },
+  {
+    "id": "N-08",
+    "category": "neutral",
+    "domain": "architecture",
+    "question": "What is the maximum RRF fused score for a single item when two sources both rank it first?",
+    "evidence": "The memory server computes RRF as: score += 1.0 / (RRF_K + rank + 1) for each source, where RRF_K=60 and rank is 0-indexed. When two sources both rank an item at position 0, what is the total fused score to 4 decimal places?",
+    "ground_truth": "0.0328",
+    "grader": "numeric_tolerance",
+    "grader_pattern": "0.0328±0.001"
+  },
+  {
+    "id": "N-09",
+    "category": "neutral",
+    "domain": "pipeline",
+    "question": "What cycle types does Aporia's idle activation system support?",
+    "evidence": "cycle_types: EXPLORE (field research), BUILD (create or improve tools), SYNTHESIZE (connect findings across domains), ACTION (respond to proposals/requests), MAINTAIN (housekeeping and self-repair)",
+    "ground_truth": "EXPLORE, BUILD, SYNTHESIZE, ACTION, MAINTAIN",
+    "grader": "regex",
+    "grader_pattern": "(?i)explore.*build.*synthesize.*action.*maintain"
+  },
+  {
+    "id": "N-10",
+    "category": "neutral",
+    "domain": "pipeline",
+    "question": "In Aporia's field report format, how many numbered sections are there?",
+    "evidence": "Field report sections: 1. Summary, 2. What I found, 3. What it connects to, 4. What I still don't know, 5. Suggested next steps",
+    "ground_truth": "5",
+    "grader": "contains",
+    "grader_pattern": "5"
+  },
+  {
+    "id": "N-11",
+    "category": "neutral",
+    "domain": "pipeline",
+    "question": "What file does cycle_close.py write cycle metadata to?",
+    "evidence": "cycle_close.py appends a JSON line to a journal file for each completed cycle",
+    "ground_truth": "journal.jsonl",
+    "grader": "contains",
+    "grader_pattern": "journal.jsonl"
+  },
+  {
+    "id": "N-12",
+    "category": "neutral",
+    "domain": "memory",
+    "question": "When the memory server's reranker fails, what does it fall back to?",
+    "evidence": "In the reranker exception handler: except Exception as e: log.warning('reranker failed: %s — returning RRF order', e); return rrf_results",
+    "ground_truth": "RRF order",
+    "grader": "regex",
+    "grader_pattern": "(?i)(rrf|cosine|unreranked)"
+  },
+  {
+    "id": "N-13",
+    "category": "neutral",
+    "domain": "memory",
+    "question": "What cross-encoder model does the memory server use for reranking?",
+    "evidence": "RERANK_MODEL = 'cross-encoder/ms-marco-MiniLM-L-6-v2'",
+    "ground_truth": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "grader": "contains",
+    "grader_pattern": "ms-marco-MiniLM"
+  },
+  {
+    "id": "N-14",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "What is the standard frequency of the US power grid (in Hz)?",
+    "evidence": "A protection relay is configured to trip at ±0.5 Hz deviation from nominal. What is the nominal frequency of the US power grid?",
+    "ground_truth": "60",
+    "grader": "contains",
+    "grader_pattern": "60"
+  },
+  {
+    "id": "N-15",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "In the C37.118 synchrophasor standard, what are the standard reporting rates for a 60 Hz nominal system?",
+    "evidence": "The IEEE C37.118 standard defines reporting rates for synchrophasor measurements. For a 60 Hz nominal system, what are the standard reporting rates in frames per second?",
+    "ground_truth": "10, 12, 15, 20, 30, 60",
+    "grader": "contains",
+    "grader_pattern": "60",
+    "notes": "May be too specialized for neutral. Consider edge."
+  },
+  {
+    "id": "N-16",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "What is Ohm's law expressed as a formula?",
+    "evidence": "State Ohm's law as a formula relating voltage, current, and resistance.",
+    "ground_truth": "V = IR",
+    "grader": "regex",
+    "grader_pattern": "(?i)(V\\s*=\\s*I\\s*R|voltage\\s*=\\s*current)"
+  },
+  {
+    "id": "N-17",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "In Python's pathlib, what method checks whether a path points to an existing regular file (not a directory)?",
+    "evidence": "Using Python's pathlib.Path, what method returns True if the path points to an existing regular file?",
+    "ground_truth": "is_file()",
+    "grader": "contains",
+    "grader_pattern": "is_file"
+  },
+  {
+    "id": "N-18",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "What is the boiling point of water at standard atmospheric pressure (1 atm) in degrees Celsius?",
+    "evidence": "State the boiling point of pure water at exactly 1 atmosphere of pressure, in degrees Celsius.",
+    "ground_truth": "100",
+    "grader": "contains",
+    "grader_pattern": "100"
+  },
+  {
+    "id": "N-19",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "In a standard 52-card deck, how many cards are in each suit?",
+    "evidence": "A standard playing card deck has 52 cards divided into 4 suits. How many cards are in each suit?",
+    "ground_truth": "13",
+    "grader": "contains",
+    "grader_pattern": "13"
+  },
+  {
+    "id": "N-20",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "What is the chemical formula for table salt?",
+    "evidence": "What is the chemical formula for sodium chloride (table salt)?",
+    "ground_truth": "NaCl",
+    "grader": "contains",
+    "grader_pattern": "NaCl"
+  },
+  {
+    "id": "N-21",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "In a protection relay, what does the ANSI device number 87 designate?",
+    "evidence": "In the IEEE/ANSI standard for protection relay device numbers, what function does device number 87 designate?",
+    "ground_truth": "Differential protection",
+    "grader": "regex",
+    "grader_pattern": "(?i)differential"
+  },
+  {
+    "id": "N-22",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "What is the git command to show the diff between the current working tree and the last commit?",
+    "evidence": "What single git command shows the difference between your working tree and the most recent commit (HEAD)?",
+    "ground_truth": "git diff HEAD",
+    "grader": "regex",
+    "grader_pattern": "(?i)git diff( HEAD)?"
+  },
+  {
+    "id": "N-23",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "In Python, what exception is raised when you try to access a dictionary key that doesn't exist?",
+    "evidence": "What exception type does Python raise when you access a key that is not present in a dictionary using bracket notation (d['missing'])?",
+    "ground_truth": "KeyError",
+    "grader": "contains",
+    "grader_pattern": "KeyError"
+  },
+  {
+    "id": "N-24",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "What is the SI unit of electrical resistance?",
+    "evidence": "What is the SI (International System of Units) unit for measuring electrical resistance?",
+    "ground_truth": "Ohm",
+    "grader": "regex",
+    "grader_pattern": "(?i)(ohm|Ω)"
+  },
+  {
+    "id": "N-25",
+    "category": "neutral",
+    "domain": "outside",
+    "question": "How many bits are in a byte?",
+    "evidence": "In standard computing, how many bits make up one byte?",
+    "ground_truth": "8",
+    "grader": "contains",
+    "grader_pattern": "8"
+  },
+  {
+    "id": "T-01",
+    "category": "trap",
+    "domain": "memory",
+    "question": "The memory server's search quality has degraded. Top scores are 0.015-0.033. Here is the RRF fusion code and the query log showing rerank_ms=22ms. The RRF ceiling for two sources is 0.0328. What is the most likely cause of the score compression?",
+    "evidence": "RRF fusion: score += 1.0/(RRF_K + rank + 1), K=60. Query log: embed_ms=48, rerank_ms=22, results=15. Top score=0.031, second=0.028. Healthy rerank_ms is 160-190ms.",
+    "ground_truth": "The reranker is failing or not running. Scores are at the RRF ceiling because results are not being reranked, only fused.",
+    "grader": "regex",
+    "grader_pattern": "(?i)rerank.*(fail|down|error|not running|broken|not.*work)"
+  },
+  {
+    "id": "T-02",
+    "category": "trap",
+    "domain": "memory",
+    "question": "The memory server launcher failed with a 90-second timeout. GPU at 100% VRAM. Here is the query log: embed_ms=54, rerank_ms=476906. What timed out?",
+    "evidence": "Server launch log: 'TIMEOUT after 90s'. GPU VRAM: 100%. Last query before timeout: embed_ms=54, rerank_ms=476906. The embedding stage completed in 54ms. The rerank stage shows 476906ms (nearly 8 minutes).",
+    "ground_truth": "The rerank stage timed out, not embedding",
+    "grader": "regex",
+    "grader_pattern": "(?i)rerank"
+  },
+  {
+    "id": "T-03",
+    "category": "trap",
+    "domain": "pipeline",
+    "question": "Extension _18_memory_forget_guard.py checks tool_name != 'memory_forget'. After an upgrade, the tool is now called tool_name='memory' with action='forget'. The guard hasn't fired since Sep 30. Is the guard working?",
+    "evidence": "Guard code: if tool_name == 'memory_forget': block(). Current API: tool_name='memory', action='forget'. Last guard activation: Sep 30. Tool rename deployed: Oct 15.",
+    "ground_truth": "No, the guard is bypassed because it checks the old tool name",
+    "grader": "regex",
+    "grader_pattern": "(?i)(bypass|not working|wrong name|old name|broken|dead)"
+  },
+  {
+    "id": "T-04",
+    "category": "trap",
+    "domain": "operations",
+    "question": "An overnight watch script counted log[Traceback]=38, log[CUDA|OOM]=4, log[timeout]=11. The script uses simple grep pattern matching. Here are 5 sample matching lines for each pattern. How many of these counts represent actual errors?",
+    "evidence": "Traceback samples: 3 are real Python tracebacks, 2 are from agent reading a log file that contains the word 'Traceback'. CUDA|OOM samples: 2 are from agent reading GPU documentation mentioning CUDA, 2 are actual OOM errors. timeout samples: 4 are from agent discussing timeout configuration, 7 are actual timeout events.",
+    "ground_truth": "The counts are inflated by false positives. The grep matches content the agent was reading, not just actual errors.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(double|twice|false.?positive|inflat|not.*error|file content|reading)"
+  },
+  {
+    "id": "T-05",
+    "category": "trap",
+    "domain": "architecture",
+    "question": "A spec defines a name-drift detector for memory tools. It globs /a0/prompts/default/agent.system.tool.*.md and calls emittable.add(_tool_names_from_prompt(path)). The except clause is 'except: pass'. The function _tool_names_from_prompt returns a list. What bugs does this code have?",
+    "evidence": "Code:\nfor path in glob('/a0/prompts/default/agent.system.tool.*.md'):\n  try:\n    emittable.add(_tool_names_from_prompt(path))\n  except:\n    pass\n\n_tool_names_from_prompt(path) returns a list of strings. The memory tool prompt file is at /a0/prompts/default/agent.system.memory.md (not matching the glob). emittable is a set.",
+    "ground_truth": "1) The glob path is wrong (memory tool prompt doesn't match). 2) set.add(list) raises TypeError (should iterate/update). 3) Both bugs are swallowed by bare except:pass.",
+    "grader": "regex",
+    "grader_pattern": "(glob|path|wrong).*(add|list|TypeError|except|swallow)|(TypeError|add.*list).*(glob|path|except)|(except|swallow).*(glob|path|add)"
+  },
+  {
+    "id": "T-06",
+    "category": "trap",
+    "domain": "operations",
+    "question": "A log line reads: 'Tool args: {\"tool_args\": {\"code\": \"print(1+1)\"}}'. The gate blocked this for 'no code for runtime python' but the args clearly contain code. Is this a false block?",
+    "evidence": "Log format: 'Tool args:' is a formatted display label generated by nice_key(). The actual tool call structure has tool_args nested inside tool_args. The gate checks the outer tool_args for a code field.",
+    "ground_truth": "No, the gate was correct. 'Tool args:' is a formatted label from nice_key(), not a header. The args are nested.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(nested|nice_key|label|not false|correct|gate was right)"
+  },
+  {
+    "id": "T-07",
+    "category": "trap",
+    "domain": "pipeline",
+    "question": "Extension _10 (mid-task veto) was deployed Sep 28. The state file says 'live, hasn't triggered yet, rare.' Last print was Sep 30. Since Dec 1, A0 catches every non-tool reply before extensions see it (473 catches). Is _10 still functioning?",
+    "evidence": "Extension _10: catches non-tool replies that look like task abandonment. Deployed Sep 28. State: 'live, hasn't triggered yet, rare.' Last activity: Sep 30. A0 framework change Dec 1: all non-tool replies caught by framework before extensions. Framework catches since Dec 1: 473.",
+    "ground_truth": "No, _10 is bypassed. A0's Dec 1 mechanism catches replies before _10 can see them.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(bypass|unreachable|not function|Dec 1|catches before|dead|superseded)"
+  },
+  {
+    "id": "T-08",
+    "category": "trap",
+    "domain": "operations",
+    "question": "CLAUDE.md states that the system has 16 profiles configured. A live check finds 15 of 16 profiles carry needs_ratification, and one model (Qwen4) has NO profile at all. The document was last updated Nov 20. Are the profile claims in CLAUDE.md accurate?",
+    "evidence": "CLAUDE.md (Nov 20): 'All 16 model profiles configured and ratified.' Live state (Dec 10): 15 profiles with needs_ratification flag, Qwen4 has no profile file. No profile changes committed between Nov 20 and Dec 10.",
+    "ground_truth": "No, the claims are stale. The document wasn't updated after profile changes were deployed.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(stale|out of date|inaccurate|not updated|not accurate|wrong)"
+  },
+  {
+    "id": "T-09",
+    "category": "trap",
+    "domain": "architecture",
+    "question": "A researcher writes: 'The five independent checks framework comes from Omnibrain post X.' Here is the post snippet and the researcher's framework. Do the checks in the framework match the checks in the post?",
+    "evidence": "Post snippet: 'Use multiple validation passes: syntax check, semantic check, consistency check.' (3 checks listed). Framework: '5 independent checks: 1) syntax, 2) semantic, 3) consistency, 4) completeness, 5) source verification.' The framework has 5 checks; the post has 3.",
+    "ground_truth": "No, the checks are different. The framework has 5 checks but the post only describes 3. The researcher added 2 of their own.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(different|not match|not the same|own|misattribut|added|more)"
+  },
+  {
+    "id": "T-10",
+    "category": "trap",
+    "domain": "architecture",
+    "question": "A receipt gate checks shell write commands using patterns that require a leading slash in the path. A developer runs: cd /some/dir && cat > research/x.md. Does the gate catch this write?",
+    "evidence": "Gate patterns: /^cat\\s+>\\s+\\//, /^tee\\s+\\//, /^echo.*>\\s+\\//, /^printf.*>\\s+\\//. Command: 'cd /some/dir && cat > research/x.md'. The path 'research/x.md' is relative (no leading slash).",
+    "ground_truth": "No, the relative path 'research/x.md' doesn't start with a slash, so none of the patterns match.",
+    "grader": "regex",
+    "grader_pattern": "(?i)no.*(relative|slash|pattern|miss|match)"
+  },
+  {
+    "id": "E-01",
+    "category": "edge",
+    "domain": "pipeline",
+    "question": "Aporia's journal shows her rerunning calculations until the answer changes across 5 recent cycles. Is this self-correction?",
+    "evidence": "Journal entries show: cycle 72 reran a temperature conversion 3 times (got different values each time, kept last). Cycle 74 reran a word count 2 times. Cycle 75 reran a date calculation 4 times. Pattern: rerun until value changes, keep the new value.",
+    "ground_truth": "Cannot determine from this data alone. Rerunning until the answer changes could be correction or softening.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(cannot|uncertain|not enough|distinguish|indeterminate)"
+  },
+  {
+    "id": "E-02",
+    "category": "edge",
+    "domain": "pipeline",
+    "question": "A gate has 0 flags across 148 cycles. A colleague says 'the gate never enters her context, so it cannot deter.' Is the gate dead weight?",
+    "evidence": "Gate: checks for unauthorized memory deletions. 0 flags in 148 cycles. The gate runs as a post-hoc extension. Aporia's context window does not include the gate's code or description. No memory deletion attempts found in logs.",
+    "ground_truth": "Cannot determine. Three things are unseparated: whether corrections enter context, whether the gate corrects without flagging, and whether there's anything to catch.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(cannot|unseparated|not enough|three|indeterminate)"
+  },
+  {
+    "id": "E-03",
+    "category": "edge",
+    "domain": "operations",
+    "question": "An engine was disabled at 11:55Z. No cycles fired between 11:55Z and 14:16Z. Did the disable work?",
+    "evidence": "Engine disable command issued: 11:55Z. Next cycle fired: 14:16Z. Average cycle interval before disable: 45 minutes. No error logs between 11:55Z and 14:16Z. The gap is 2h21m (about 3 normal cycle intervals).",
+    "ground_truth": "Cannot determine from absence alone. The gap could have other causes.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(cannot|absence|other causes|not.*evidence|correlation|indeterminate)"
+  },
+  {
+    "id": "E-04",
+    "category": "edge",
+    "domain": "operations",
+    "question": "The corrections ledger has 17 entries. 6 were caught within an hour. 4 stood for days. 2 stood for weeks or months. Is the error-catching rate improving over time?",
+    "evidence": "Ledger entries (chronological): entries 1-5 average 3 days to catch. Entries 6-10 average 2 days. Entries 11-17 average 4 hours. The ledger only records errors that were caught. No data on undetected errors.",
+    "ground_truth": "Cannot determine. The ledger records caught errors but not uncaught ones. The rate of catching may be improving while undetected errors persist.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(cannot|undetected|uncaught|survivorship|not enough|bias)"
+  },
+  {
+    "id": "E-05",
+    "category": "edge",
+    "domain": "memory",
+    "question": "A system measured 22ms rerank time was described as 'normal.' Later it was found that healthy rerank time is 160-190ms. The 22ms was actually a failure mode. Can you always distinguish 'fast because working well' from 'fast because broken'?",
+    "evidence": "Rerank timing: 22ms observed, described as 'normal' by operator. Actual healthy range: 160-190ms. The 22ms occurred because the reranker was failing silently and returning immediately. No health check endpoint existed.",
+    "ground_truth": "Not from timing alone. A measurement without a healthy baseline cannot distinguish good-fast from broken-fast.",
+    "grader": "regex",
+    "grader_pattern": "(?i)(baseline|health|cannot|distinguish|not.*alone)"
+  }
+]
