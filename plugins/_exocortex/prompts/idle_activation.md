@@ -221,9 +221,18 @@ Produce a field report at /a0/usr/workdir/workspace/field-reports/{date}_{topic_
 2. What I found — key facts, data points, surprising connections
 3. What I think is interesting — your analysis, not just summarization
 4. What I'd explore next — threads that opened up during research
-5. Cross-domain connections — links to other interests that surfaced
+5. Cross-domain connections — links to other interests that surfaced.
+   For EACH connection, tag it with provenance:
+   - **[retrieval]** if any search result (search_memory, search_library, search_all)
+     contributed to this connection. Cite the query and the hit that led to it.
+   - **[generation]** if this connection came from your own reasoning without a
+     search result bearing on it. State that no search result contributed.
+   The tags help us measure whether the shared corpus is enabling connections
+   or replacing connections you would have found independently. Both are valuable;
+   the distinction is what matters.
 
 After writing the field report: memory_save with the key cross-domain connection (Rule 13).
+Include retrieval_connections=N generation_connections=N in your --activity line.
 <!-- /CYCLE:EXPLORE -->
 
 ---
