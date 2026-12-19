@@ -109,9 +109,44 @@ class PressureScore:
     verification_age_days: Optional[float] = None
 
 
-def _file_age_days(path: Path) -> float:
-    # Intent: return elapsed days since the OS last-modified timestamp
-    """Days since file was last modified."""
+_git_time_cache: dict[Path, dict[str, float]] = {}
+
+def _load_git_times(root: Path) -> dict[str, float]:
+    # Intent: batch-load all git commit times in one call instead of per-file (100x faster on Windows)
+    """Load a map of {relative_path: epoch_timestamp} for all tracked files in one git call."""
+    if root in _git_time_cache:
+        return _git_time_cache[root]
+    import subprocess
+    times: dict[str, float] = {}
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "log", "--format=%ct", "--name-only", "--diff-filter=ACMR", "HEAD"],
+            capture_output=True, text=True, timeout=30)
+        if result.returncode == 0:
+            current_time = None
+            for line in result.stdout.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if line.isdigit() and len(line) >= 10:
+                    current_time = float(line)
+                elif current_time is not None and line not in times:
+                    times[line.replace("\\", "/")] = current_time
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        pass
+    _git_time_cache[root] = times
+    return times
+
+
+def _file_age_days(path: Path, root: Optional[Path] = None) -> float:
+    # Intent: return elapsed days since content last changed (git time for tracked files, mtime for generated)
+    """Days since file content last changed. Uses git commit time for tracked files, mtime for untracked."""
+    if root is not None:
+        git_times = _load_git_times(root)
+        rel = str(path.relative_to(root)).replace("\\", "/")
+        if rel in git_times:
+            commit_dt = datetime.fromtimestamp(git_times[rel], tz=timezone.utc)
+            return (datetime.now(timezone.utc) - commit_dt).total_seconds() / 86400
     mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
     return (datetime.now(timezone.utc) - mtime).total_seconds() / 86400
 
@@ -142,11 +177,12 @@ def _pressure_label(ratio: float) -> str:
 # ── Verification detection ────────────────────────────────────────────────────
 # Looks for patterns in document text that suggest a verification claim.
 
+# Intent: match verification claims while excluding negated forms like "not verified since"
 _VERIFY_PATTERNS = [
-    re.compile(r"(?i)\bverified\b.*\b(\d{4}-\d{2}-\d{2})\b"),
-    re.compile(r"(?i)\btested\b.*\b(\d{4}-\d{2}-\d{2})\b"),
-    re.compile(r"(?i)\blast\s+(fired|tested|checked|verified)\b.*\b(\d{4}-\d{2}-\d{2})\b"),
-    re.compile(r"(?i)\b(\d{4}-\d{2}-\d{2})\b.*\b(verified|tested|confirmed)\b"),
+    re.compile(r"(?i)(?<!\bnot\s)(?<!\bnever\s)\bverified\b.*\b(\d{4}-\d{2}-\d{2})\b"),
+    re.compile(r"(?i)(?<!\bnot\s)(?<!\bnever\s)\btested\b.*\b(\d{4}-\d{2}-\d{2})\b"),
+    re.compile(r"(?i)(?<!\bnot\s)(?<!\bnever\s)\blast\s+(fired|tested|checked|verified)\b.*\b(\d{4}-\d{2}-\d{2})\b"),
+    re.compile(r"(?i)\b(\d{4}-\d{2}-\d{2})\b.*(?<!\bnot\s)(?<!\bnever\s)\b(verified|tested|confirmed)\b"),
 ]
 
 _DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
@@ -179,17 +215,19 @@ def _is_retired(text: str) -> bool:
     return any(p.search(head) for p in _RETIRED_PATTERNS)
 
 
-def score_file(path: Path, root: Path) -> Optional[PressureScore]:
+def score_file(path: Path, root: Path, require_rule: bool = False) -> Optional[PressureScore]:
     # Intent: score one file's staleness by comparing its age to its expected cadence
-    """Compute the pressure score for a single file."""
+    """Compute the pressure score for a single file. If require_rule, skip files matching no cadence rule."""
     if not path.is_file() or path.suffix not in (".md", ".py", ".json"):
         return None
     if path.name.startswith(".") or "__pycache__" in str(path):
         return None
 
     rel = str(path.relative_to(root)).replace("\\", "/")
-    age = _file_age_days(path)
+    age = _file_age_days(path, root)
     cadence, desc = _match_cadence(rel)
+    if require_rule and desc == "Uncategorized document":
+        return None
     ratio = age / cadence if cadence > 0 else 0.0
 
     has_verify = False
@@ -232,34 +270,39 @@ def score_file(path: Path, root: Path) -> Optional[PressureScore]:
     )
 
 
-def scan_root(root: Path, max_depth: int = 3) -> list[PressureScore]:
+ALLOWED_DOT_DIRS = {".claude"}
+
+def scan_root(root: Path, max_depth: int = 3, require_rule: bool = False) -> list[PressureScore]:
     # Intent: walk a directory tree and return pressure scores for every eligible file
-    """Scan a root directory and score all eligible files."""
+    """Scan a root directory and score all eligible files. If require_rule, skip files matching no cadence rule."""
     scores = []
     for dirpath, dirnames, filenames in os.walk(root):
-        depth = str(dirpath).replace(str(root), "").count(os.sep)
+        rel_to_root = Path(dirpath).relative_to(root)
+        depth = len(rel_to_root.parts) if str(rel_to_root) != "." else 0
         if depth >= max_depth:
             dirnames.clear()
             continue
-        # Skip hidden dirs and known non-content dirs
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")
+        dirnames[:] = [d for d in dirnames
+                       if (not d.startswith(".") or d in ALLOWED_DOT_DIRS)
                        and d not in ("__pycache__", "node_modules", ".git",
                                      "backups", "archive")]
         for fname in filenames:
             fpath = Path(dirpath) / fname
-            s = score_file(fpath, root)
+            s = score_file(fpath, root, require_rule=require_rule)
             if s:
                 scores.append(s)
     return scores
 
 
-def build_pressure_map(include_workspaces: bool = True) -> dict:
+def build_pressure_map(include_workspaces: bool = True, require_rule: bool = True) -> dict:
     # Intent: aggregate pressure scores across all roots into a summary map with top-N rankings
-    """Build the full pressure map across the Exocortex and optionally agent workspaces."""
+    """Build the full pressure map across the Exocortex and optionally agent workspaces.
+    If require_rule (default True), only files matching a cadence rule are scored — this avoids
+    marking documentation and one-time files as critical when they have no expected update cadence."""
     all_scores = []
 
     # Exocortex
-    exo_scores = scan_root(EXOCORTEX_ROOT)
+    exo_scores = scan_root(EXOCORTEX_ROOT, require_rule=require_rule)
     for s in exo_scores:
         s.path = f"Exocortex/{s.path}"
     all_scores.extend(exo_scores)
@@ -268,7 +311,7 @@ def build_pressure_map(include_workspaces: bool = True) -> dict:
     if include_workspaces:
         for ws in WORKSPACE_ROOTS:
             if ws.exists():
-                ws_scores = scan_root(ws, max_depth=2)
+                ws_scores = scan_root(ws, max_depth=2, require_rule=require_rule)
                 for s in ws_scores:
                     s.path = f"{ws.name}/{s.path}"
                 all_scores.extend(ws_scores)
@@ -342,10 +385,13 @@ if __name__ == "__main__":
     parser.add_argument("--json", action="store_true", help="Output raw JSON instead of markdown")
     parser.add_argument("--no-workspaces", action="store_true",
                         help="Skip agent workspace scanning")
+    parser.add_argument("--all-files", action="store_true",
+                        help="Score all files, not just those matching a cadence rule")
     parser.add_argument("--output", "-o", help="Write report to file instead of stdout")
     args = parser.parse_args()
 
-    pmap = build_pressure_map(include_workspaces=not args.no_workspaces)
+    pmap = build_pressure_map(include_workspaces=not args.no_workspaces,
+                              require_rule=not args.all_files)
 
     if args.json:
         output = json.dumps(pmap, indent=2)
