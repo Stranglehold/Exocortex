@@ -37,6 +37,7 @@ extracted (A0 changed the prompt format), it falls back to head + tail as before
 
 Config (from /a0/usr/plugins/_exocortex/config/config.json under "output_compressor"):
   enabled:          bool (default True)
+  compress_outputs: bool (default True; False leaves everything but the "tool not found" answer alone)
   token_threshold:  int  (default 800)
   head_lines:       int  (default 30)
   tail_lines:       int  (default 30)
@@ -132,7 +133,8 @@ class ToolOutputCompressor(Extension):
 
             threshold = cfg.get("token_threshold", DEFAULT_THRESHOLD)
             estimated_tokens = len(text) // 4
-            if estimated_tokens <= threshold:
+            not_found = _is_not_found(text, tool_name)
+            if estimated_tokens <= (DEFAULT_THRESHOLD if not_found else threshold):
                 return  # Small enough — no compression needed
 
             head_lines = cfg.get("head_lines", DEFAULT_HEAD_LINES)
@@ -144,9 +146,14 @@ class ToolOutputCompressor(Extension):
             ]
 
             # A "tool not found" response keeps every tool name (ruling 5; see the docstring).
-            names_view = _tool_names_view(text, tool_name) if _is_not_found(text, tool_name) else ""
+            names_view = _tool_names_view(text, tool_name) if not_found else ""
             if names_view:
                 compressed = names_view
+            elif not cfg.get("compress_outputs", True):
+                # 2026-12-22: only the "tool not found" answer is shortened here. This hook runs before A0 saves the
+                # full result, so a cut made here is lost for good. Long outputs are handled after the save, in
+                # hist_add_tool_result/_95_long_output_view.py.
+                return
             else:
                 compressed = _compress(text, head_lines, tail_lines, extra_patterns)
 
