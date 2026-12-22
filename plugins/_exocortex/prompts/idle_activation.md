@@ -115,9 +115,11 @@ query "questions Jake asked me that I have not answered" — a question of his t
 a valid seed. Record each query and its results_count for your --activity line (`q="…" n=…`).
 If the exocortex_memory tool is not in your tool list, has no schema shown, or a call returns "Tool exocortex_memory not found": do NOT retry and do not guess other names or argument shapes. Write `q=unavailable n=0` in your --activity line and continue with the next step. The tool being down is a fact to record, not a task to solve; a cycle that spends its turns retrying a dead tool makes no progress and is reaped.
 
-Step 2 — Read your own recent work, in full:
-List /a0/usr/workdir/workspace/field-reports/ and take the 10 most recent files; list
-/a0/usr/workdir/workspace/wiki/research/ and take the 10 most recently modified pages.
+Step 2 — Read your own work, recent and older, in full:
+From each of two folders, /a0/usr/workdir/workspace/field-reports/ and
+/a0/usr/workdir/workspace/wiki/research/, take the 5 most recent files and 5 picked at random from the
+older half. Run this inside each folder; it prints the 5 recent, then `---`, then the 5 older:
+`ls -t *.md | head -5; echo ---; ls -t *.md | tail -n +$(( $(ls *.md | wc -l) / 2 + 1 )) | shuf -n 5`
 For each field report read the sections "What I'd explore next" and "Cross-domain connections".
 For each page read its opening section and any "Open questions" or "See also" section.
 Then read the ACTION rows in journal.jsonl written since your last SYNTHESIZE row: each names a synthesis

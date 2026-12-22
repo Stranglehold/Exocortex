@@ -493,9 +493,17 @@ def _atomic_check_and_fire(config: dict) -> bool:
             )
             return False
 
+        # Guard: rest after a cycle ENDS (2026-12-22, operator request: a true rest between cycles). The older gap below counts
+        # from the last cycle's START, so a long cycle left no rest and a short one a long wait. When
+        # rest_after_cycle_seconds is set it replaces that gap. Every ending stamps cycle_completed_ts
+        # (_clear_cycle_slot); the last start is included so a fire that fails at once waits too, not every poll.
+        rest = config.get("rest_after_cycle_seconds")
+        if isinstance(rest, (int, float)) and not isinstance(rest, bool) and rest >= 0:
+            if now - max(state.get("cycle_completed_ts") or 0, state.get("last_cycle_start") or 0) < rest:
+                return False
         # Guard: min gap between fires (replaces window-based cap)
         # Allows continuous cycling during long absences — one cycle per gap interval.
-        if state.get("last_cycle_start", 0) > 0:
+        elif state.get("last_cycle_start", 0) > 0:
             min_gap = config.get("min_gap_between_cycles_seconds", 1800)
             if now - state.get("last_cycle_start", 0) < min_gap:
                 return False
