@@ -134,7 +134,7 @@ _RE_IS_VALUE = re.compile(
 # Negation patterns: "does not use X" vs "uses X"
 _NEGATION_PAIRS = [
     (re.compile(r"\bdoes\s+not\s+use\s+([\w\-]+)", re.I), r"\buses?\s+{}"),
-    (re.compile(r"\bis\s+not\s+([\w\-]+)", re.I), r"\bis\s+{}"),
+    # "is not X" is left out on purpose: in 62 of 64 live cases X was "a", "an" or "the".
     (re.compile(r"\bdon'?t\s+use\s+([\w\-]+)", re.I), r"\buses?\s+{}"),
     (re.compile(r"\bnot\s+using\s+([\w\-]+)", re.I), r"\busing\s+{}"),
     (re.compile(r"\bno\s+longer\s+uses?\s+([\w\-]+)", re.I), r"\buses?\s+{}"),
@@ -617,7 +617,8 @@ async def _detect_conflicts(db, new_doc, new_doc_id, all_docs, config):
             continue
 
         sim_text = getattr(sim_doc, "page_content", "")
-        if not _is_contradiction(new_text, sim_text):
+        by_user = (new_doc.metadata.get(CLS_KEY) or {}).get("source") == "user_asserted"
+        if not _is_contradiction(new_text, sim_text, by_user):
             continue
 
         # Determine winner
@@ -632,13 +633,19 @@ async def _detect_conflicts(db, new_doc, new_doc_id, all_docs, config):
     return conflicts
 
 
-def _is_contradiction(text_a: str, text_b: str) -> bool:
-    """Deterministic contradiction detection via heuristics."""
+def _is_contradiction(text_a: str, text_b: str, a_by_user: bool = False) -> bool:
+    """Deterministic contradiction detection via heuristics.
+
+    The correction words count only when the user wrote text_a, as MEMORY_CLASSIFICATION_SPEC_L3
+    says ("If user says ..."). Applied to the agent's own notes they retired 397 memories between
+    2026-12-10 and 12-23: her notes say "wrong" or "actually" about their subject, and the rule
+    fired on 31% of random pairs.
+    """
     a = text_a.lower()
     b = text_b.lower()
 
-    # 1. Explicit correction pattern + topic overlap
-    if _RE_CORRECTION.search(a):
+    # 1. Explicit correction BY THE USER + topic overlap
+    if a_by_user and _RE_CORRECTION.search(a):
         a_words = set(a.split())
         b_words = set(b.split())
         if len(a_words & b_words) >= 3:
@@ -738,6 +745,7 @@ def _resolve_conflict(all_docs: dict, loser_id: str, winner_id: str):
         if LIN_KEY not in loser.metadata:
             loser.metadata[LIN_KEY] = _new_lineage(None)
         loser.metadata[LIN_KEY]["superseded_by"] = winner_id
+        loser.metadata[LIN_KEY]["deprecated_reason"] = "contradiction"
 
     if winner and hasattr(winner, "metadata"):
         if LIN_KEY not in winner.metadata:
