@@ -61,6 +61,10 @@ REPEATED_SENTENCE_SIMILARITY = 0.80
 REPEATED_SENTENCE_MIN_CHARS  = 20
 # Signal 1: severity per repetition above the first occurrence
 REPEATED_SENTENCE_SEVERITY_PER = 0.4
+# Signal 1: stop counting here; 3 x 0.4 already caps severity at 1.0
+REPEATED_SENTENCE_ENOUGH     = 3
+# Signal 1: most comparisons one thought may cost (about 200 sentences against each other)
+REPEATED_SENTENCE_MAX_PAIRS  = 20000
 
 # Signal 2: how many times the same tool must appear with action verbs to flag
 REPEATED_TOOL_COUNT = 3
@@ -337,36 +341,63 @@ def _sentences(text: str) -> list:
     return [s.strip() for s in raw if len(s.strip()) >= REPEATED_SENTENCE_MIN_CHARS]
 
 
+def _count_similar_pairs(sentences: list) -> tuple:
+    """(pairs, complete): similar sentence pairs, counted only as far as the severity can still rise.
+
+    The full pairwise count grows with the SQUARE of the sentence count. On 2026-12-25 a thought that went in a
+    circle (6,867 sentences, 316 distinct) made it compare 23.6 million pairs. That held the one thread every chat
+    shares for about 40 minutes after the model had finished. Three bounds, in this order:
+      1. exact repeats are counted from a tally, with no comparing at all;
+      2. counting stops at REPEATED_SENTENCE_ENOUGH, where severity is already 1.0;
+      3. at most REPEATED_SENTENCE_MAX_PAIRS comparisons, spent on the most recent sentences.
+    quick_ratio and real_quick_ratio are upper bounds on ratio, so skipping on them changes no result.
+    """
+    low = [s.lower() for s in sentences]
+    counts: dict = {}
+    for s in low:
+        counts[s] = counts.get(s, 0) + 1
+    pairs = sum(n * (n - 1) // 2 for n in counts.values())
+    if pairs >= REPEATED_SENTENCE_ENOUGH:
+        return pairs, False
+
+    compared = 0
+    matcher = difflib.SequenceMatcher(None)
+    for j in range(len(low) - 1, 0, -1):
+        matcher.set_seq2(low[j])            # seq2 is the side difflib caches
+        for i in range(j - 1, -1, -1):
+            if low[i] == low[j]:
+                continue                    # already in the tally
+            compared += 1
+            if compared > REPEATED_SENTENCE_MAX_PAIRS:
+                return pairs, False
+            matcher.set_seq1(low[i])
+            if (matcher.real_quick_ratio() >= REPEATED_SENTENCE_SIMILARITY
+                    and matcher.quick_ratio() >= REPEATED_SENTENCE_SIMILARITY
+                    and matcher.ratio() >= REPEATED_SENTENCE_SIMILARITY):
+                pairs += 1
+                if pairs >= REPEATED_SENTENCE_ENOUGH:
+                    return pairs, False
+    return pairs, True
+
+
 def _detect_repeated_sentence(text: str, out: list) -> None:
     """
     Signal 1: same analytical sentence appears 2+ times.
-    Uses pairwise difflib similarity across all sentences > MIN_CHARS.
+    Similar pairs (difflib) across sentences > MIN_CHARS, bounded: see _count_similar_pairs.
     """
     sentences = _sentences(text)
     if len(sentences) < 2:
         return
 
-    repetitions = 0
-    seen_pairs = set()
-
-    for i in range(len(sentences)):
-        for j in range(i + 1, len(sentences)):
-            key = (min(i, j), max(i, j))
-            if key in seen_pairs:
-                continue
-            seen_pairs.add(key)
-            ratio = difflib.SequenceMatcher(
-                None, sentences[i].lower(), sentences[j].lower()
-            ).ratio()
-            if ratio >= REPEATED_SENTENCE_SIMILARITY:
-                repetitions += 1
+    repetitions, complete = _count_similar_pairs(sentences)
 
     if repetitions >= 1:
         severity = min(1.0, repetitions * REPEATED_SENTENCE_SEVERITY_PER)
         out.append(ReasoningSignal(
             signal_class="repeated_sentence",
             severity=severity,
-            evidence=f"{repetitions} similar sentence pair(s) found (threshold {REPEATED_SENTENCE_SIMILARITY:.0%})",
+            evidence=(f"{repetitions}{'' if complete else '+'} similar sentence pair(s) found "
+                      f"(threshold {REPEATED_SENTENCE_SIMILARITY:.0%})"),
         ))
 
 
