@@ -346,6 +346,7 @@ def _resolve_slot(state: dict, now: float) -> str:
     ⇒ hung generation, reap fast) and a hard wall-clock backstop. History: gating on the
     signal / a second flag-writer (_70) is exactly what kept breaking; is_running is the one
     signal both "completed" and "died" agree on for the fire decision."""
+    _settle_pending(state, now)   # an unanswered fire may have made its chat after all (2026-12-25)
     prev_ctx = state.get("cycle_context_id", "")
     if state.get("cycle_active") and prev_ctx:
         age = now - state.get("last_cycle_start", 0)
@@ -519,6 +520,11 @@ def _atomic_check_and_fire(config: dict) -> bool:
             return False
         _clear_refusal()
 
+        # A fire already planned and not yet settled (2026-12-25): the gates allow a fire, so send THAT one again.
+        pend = _pending(state)
+        if pend:
+            return _resend_pending(state, pend, config, now)
+
         # Rotation reset — DETERMINISTIC, keyed on the type the daemon ASSIGNED to the cycle
         # that just resolved (state["last_cycle_type"]), NOT the agent's self-reported signal.
         # The local model sometimes mis-routes and reports the wrong cycle type; keying the
@@ -591,66 +597,221 @@ def _atomic_check_and_fire(config: dict) -> bool:
             state["consecutive_maintain_count"] = (0 if reset else pre_consec_maintain) + 1
         elif cycle_type in ("BUILD", "SYNTHESIZE"):   # a SYNTHESIZE counts toward the explore cap
             state["build_cycle_count"] = (0 if reset else pre_build_count) + 1
+        # The planned fire, written down BEFORE it is sent (2026-12-25): its own id, what it is, and how to undo it.
+        # See "One planned fire, one chat" below. total_cycles_since_clear is still charged only at an ending.
+        pend = {
+            "id": _new_fire_id(), "cycle": pre_cycle_count + 1, "type": cycle_type,
+            "slot": slot if slot != cycle_type else None, "budget": max_steps, "planned_at": now, "tries": 1,
+            "block": gate.get("block") if gate else None,
+            "row": {"rotation": (rplan or {}).get("mode") or "legacy", "profile": (rplan or {}).get("profile"),
+                    "pos": (rplan or {}).get("pos"),
+                    "sequence_len": len(rplan["sequence"]) if rplan and rplan.get("sequence") else None},
+            "gate": _gate_note(gate),
+            "undo": {"cycle_count": pre_cycle_count, "consecutive_maintain_count": pre_consec_maintain,
+                     "build_cycle_count": pre_build_count, "last_cycle_type": pre_last_type,
+                     "last_cycle_start": pre_last_start,
+                     "rotation": rot_snap if rot else None,
+                     "rotation_keys": list(getattr(rot, "ROTATION_KEYS", ())) if rot else None},
+        }
+        state["pending_fire"] = pend
         _write_state(state)
 
-        # Fire via the plugin idle_cycle endpoint (API-key, non-blocking) and CAPTURE
-        # the context_id it returns — that id is how the next poll asks A0 whether the
-        # cycle is still running (native is_running), the whole basis of the no-overlap
-        # guarantee.
-        fire_reply = _fire_cycle_reply(activation)
-        ctx_id = (fire_reply or {}).get("context_id") or None
-        if not ctx_id and fire_reply and fire_reply.get("refused"):
-            # Refused between preview and fire (the plan changed in that window): undo EVERYTHING this poll moved,
-            # whatever the cold-start grace says. A refusal is not a failed fire and spends nothing.
-            state["cycle_active"]               = False
-            state["cycle_context_id"]           = ""
-            state["cycle_count"]                = pre_cycle_count
-            state["consecutive_maintain_count"] = pre_consec_maintain
-            state["build_cycle_count"]          = pre_build_count
-            state["last_cycle_type"]            = pre_last_type
-            state["last_cycle_start"]           = pre_last_start
-            if rot:
-                rot.restore(state, rot_snap)
-            _write_state(state)
-            plan = fire_reply.get("plan") or {}
-            _note_refusal(plan.get("reason") or fire_reply.get("error") or "refused", plan.get("preset"))
-            return False
-        if ctx_id:
-            state["cycle_context_id"] = ctx_id
-            _write_state(state)
-            print(f"[IDLE-WATCH] Cycle #{state['cycle_count']} fired → context {ctx_id}.", flush=True)
-            _write_ending("fired", cycle=state.get("cycle_count"), context_id=ctx_id,
-                          type=cycle_type, budget=max_steps, slot=slot if slot != cycle_type else None,
-                          rotation=(rplan or {}).get("mode") or "legacy", profile=(rplan or {}).get("profile"),
-                          pos=(rplan or {}).get("pos"),
-                          sequence_len=len(rplan["sequence"]) if rplan and rplan.get("sequence") else None)
-            if gate is not None:
-                _write_action_decision(gate, cycle=state.get("cycle_count"), context_id=ctx_id, fired=cycle_type,
-                                       profile=(rplan or {}).get("profile"), pos=(rplan or {}).get("pos"))
-            return True
-
-        # Fire failed — clear cycle_active + context id
-        state["cycle_active"] = False
-        state["cycle_context_id"] = ""
-        if state.get("cold_start_grace", True):
-            # One grace retry per window — roll back type-selection counters
-            print("[IDLE-WATCH] Cold start grace — will retry once next poll.", flush=True)
-            state["cycle_count"]                = pre_cycle_count
-            state["consecutive_maintain_count"] = pre_consec_maintain
-            state["build_cycle_count"]          = pre_build_count
-            state["cold_start_grace"]           = False
-            if rot:
-                rot.restore(state, rot_snap)
-        else:
-            print("[IDLE-WATCH] Fire failed — skipped, no budget consumed.", flush=True)
-        _write_ending("ended", cycle=pre_cycle_count + 1, context_id=None, type=cycle_type,
-                      outcome="fire_failed", reason="the fire call returned no context id")
-        _write_state(state)
-        return False
+        # Fire via the plugin idle_cycle endpoint (API-key, non-blocking). The context_id it returns is how the next
+        # poll asks A0 whether the cycle is still running (native is_running), the whole basis of the no-overlap
+        # guarantee. Every way the call can end is handled in _send_fire.
+        return _send_fire(state, pend, activation, gate)
 
     finally:
         fcntl.flock(lock_fd, fcntl.LOCK_UN)
         lock_fd.close()
+
+
+# ── One planned fire, one chat (2026-12-25) ──────────────────────────────────────────────────────────────────────────
+# The fire call gives up after 30 s. On 2026-12-25 18:24Z the handler, slowed by a hook on the same interpreter, made its
+# chat a fraction of a second before that; the engine wrote fire_failed, and its retry five minutes later made a second
+# chat for the same cycle number. An unanswered fire is UNKNOWN, not failed. So every planned fire now carries its own
+# random id and is written into engine_state (`pending_fire`) before it is sent, and stays there until it is settled:
+#   - the program answers with a chat            -> fired (one row), the plan is forgotten
+#   - no answer                                  -> the plan is KEPT; nothing is rolled back and nothing new is planned
+#   - any later poll, whatever gate is shut      -> `find` asks whether the id has a chat after all, and tracks it
+#   - the next fire the gates allow              -> the SAME fire is sent again with the same id; the handler makes at
+#                                                   most one chat per id, so this can only adopt or make the first one
+#   - refused                                    -> everything the plan moved is put back, as before
+# Because the plan is kept, a second unanswered fire can no longer spend a second cycle number or rotation slot (the
+# old "cold start grace" rolled those back once and never again); the engine no longer reads cold_start_grace.
+_FIRE_GIVE_UP_TRIES = 6   # a plan is dropped only after the program, up and asked (`find`), has said this many times
+                          # that no chat exists for it and none is being made, and each send after that still made
+                          # none. Sends into a program that is down do not count: a plan is never dropped blind.
+
+
+def _new_fire_id() -> str:
+    """A fresh random id for one planned fire. Never the cycle number: a number can be rolled back and used again."""
+    return "f" + os.urandom(8).hex()
+
+
+def _pending(state: dict):
+    p = state.get("pending_fire")
+    return p if isinstance(p, dict) and p.get("id") else None
+
+
+def _gate_note(gate):
+    """What of an ACTION gate must outlive this poll, as plain data (the detector module cannot be written down)."""
+    if gate is None:
+        return None
+    found = gate.get("found")
+    try:
+        json.dumps(found)
+    except Exception:
+        found = None
+    return {"reason": gate.get("reason"), "found": found}
+
+
+def _find_fire(fire_id: str):
+    """Ask the program whether a fire id has a chat. None = cannot tell (no answer, or a handler without `find`);
+    "pending" = a handler is making it right now; "absent" = no chat and nobody making one; otherwise the answer
+    itself ({context_id, running, started})."""
+    data = _a0_post("/api/plugins/_exocortex/idle_cycle", {"action": "find", "fire_id": fire_id}, timeout=10)
+    if not isinstance(data, dict) or "found" not in data:
+        return None
+    if data.get("pending"):
+        return "pending"
+    if not data.get("found") or not data.get("context_id"):
+        return "absent"
+    return data
+
+
+def _undo_plan(state: dict, pend: dict) -> None:
+    """Put back everything the plan moved (number, counters, rotation, last start) and forget the plan."""
+    u = pend.get("undo") or {}
+    state["cycle_active"] = False
+    state["cycle_context_id"] = ""
+    for k in ("cycle_count", "consecutive_maintain_count", "build_cycle_count", "last_cycle_type", "last_cycle_start"):
+        if k in u:
+            state[k] = u[k]
+    snap, keys = u.get("rotation"), u.get("rotation_keys")
+    if isinstance(snap, dict) and isinstance(keys, list):      # cycle_rotation.restore(), without needing the module
+        for k in keys:
+            if k in snap:
+                state[k] = snap[k]
+            else:
+                state.pop(k, None)
+    state.pop("pending_fire", None)
+
+
+def _settle_fired(state: dict, pend: dict, reply: dict, gate=None) -> bool:
+    """The program has a chat for this planned fire: take it into the slot and write its one `fired` row. True when a
+    cycle now holds the slot. A chat that exists and was never started (it came back from disk after a restart, or
+    its making failed part-way) will never run: that fire is recorded as lost and the slot is left free."""
+    ctx_id = reply.get("context_id")
+    adopted = bool(reply.get("adopted"))
+    row = pend.get("row") or {}
+    tries = int(pend.get("tries") or 1)
+    state.pop("pending_fire", None)
+    state["cycle_active"] = True
+    state["cycle_context_id"] = ctx_id
+    if adopted and reply.get("started") is False:
+        print(f"[IDLE-WATCH] Fire {pend.get('id')} (cycle #{pend.get('cycle')}) has chat {ctx_id}, never started — "
+              "recording it lost, not waiting on it.", flush=True)
+        _clear_cycle_slot(state, "lost_to_restart",
+                          "the chat for this fire exists and was never started (a restart, or its making failed part-way)")
+        return False
+    _write_state(state)
+    print(f"[IDLE-WATCH] Cycle #{pend.get('cycle')} fired → context {ctx_id}."
+          + (f" (adopted: fire {pend.get('id')} had already made it)" if adopted else ""), flush=True)
+    _write_ending("fired", cycle=pend.get("cycle"), context_id=ctx_id, type=pend.get("type"),
+                  budget=pend.get("budget"), slot=pend.get("slot"), rotation=row.get("rotation") or "legacy",
+                  profile=row.get("profile"), pos=row.get("pos"), sequence_len=row.get("sequence_len"),
+                  fire_id=pend.get("id"), adopted=(True if adopted else None), attempt=(tries if tries > 1 else None))
+    note = pend.get("gate")
+    if note is not None:
+        if gate is None:      # settled on a later poll: the detector module is loaded again, its finding was kept
+            gate = {"mod": _load_helper(_ACTION_HELPER, "exo_action_detector"), "found": note.get("found"),
+                    "reason": note.get("reason")}
+        _write_action_decision(gate, cycle=pend.get("cycle"), context_id=ctx_id, fired=pend.get("type"),
+                               profile=row.get("profile"), pos=row.get("pos"))
+    return True
+
+
+def _settle_pending(state: dict, now: float) -> None:
+    """First thing in the slot machine, so on every poll and ahead of every gate: if a planned fire went unanswered,
+    ask whether its chat exists after all and, if it does, track it. Asks; never fires, never makes a chat."""
+    pend = _pending(state)
+    if not pend or (state.get("cycle_active") and state.get("cycle_context_id")):
+        return
+    found = _find_fire(pend["id"])
+    if not isinstance(found, dict):
+        return
+    if _settle_fired(state, pend, {"context_id": found.get("context_id"), "adopted": True,
+                                   "started": found.get("started")}):
+        _write_status({
+            "state":      "working",
+            "label":      "Working",
+            "cycle_type": str(pend.get("type") or "").lower(),
+            "started":    datetime.now(timezone.utc).isoformat(),
+            "priority":   "routine",
+        })
+
+
+def _send_fire(state: dict, pend: dict, activation: str, gate=None) -> bool:
+    """Send a planned fire, for the first time or again, and settle it if the program answers. The caller has already
+    written the state with cycle_active set and the plan in it. True when a cycle now holds the slot."""
+    reply = _fire_cycle_reply(activation, pend["id"])
+    ctx_id = (reply or {}).get("context_id") or None
+    if not ctx_id and reply and reply.get("refused"):
+        # Refused between preview and fire (the plan changed in that window): undo EVERYTHING the plan moved. A
+        # refusal is not a failed fire and spends nothing. The handler looks for the id's chat BEFORE it refuses, so
+        # a refusal also says that no chat exists for this fire.
+        _undo_plan(state, pend)
+        _write_state(state)
+        plan = reply.get("plan") or {}
+        _note_refusal(plan.get("reason") or reply.get("error") or "refused", plan.get("preset"))
+        return False
+    if ctx_id:
+        return _settle_fired(state, pend, reply, gate)
+    # No chat id came back: UNKNOWN, not failed. The slot is freed, the plan and its id are kept, nothing is rolled
+    # back and nothing new will be planned until this fire is settled. last_cycle_start stays at this try, so the
+    # rest gate makes the next send wait as it always has.
+    making = bool(reply and reply.get("pending"))
+    why = ("the program is still making the chat for this fire; it is asked after again and nothing new is made"
+           if making else
+           "the fire call returned no context id; the fire id is kept, and the same fire is asked after and sent again")
+    state["cycle_active"] = False
+    state["cycle_context_id"] = ""
+    print(f"[IDLE-WATCH] Fire {pend.get('id')} (cycle #{pend.get('cycle')}, try {pend.get('tries')}) unanswered — "
+          "plan kept, nothing rolled back.", flush=True)
+    _write_ending("ended", cycle=pend.get("cycle"), context_id=None, type=pend.get("type"),
+                  outcome="fire_failed", reason=why, fire_id=pend.get("id"), attempt=pend.get("tries"))
+    _write_state(state)
+    return False
+
+
+def _resend_pending(state: dict, pend: dict, config: dict, now: float) -> bool:
+    """The gates allow a fire and one is already planned and unanswered: send THAT one again, same id, same number,
+    same type. No new plan, no counter moves."""
+    tries = int(pend.get("tries") or 0)
+    if _find_fire(pend["id"]) == "absent":
+        pend["absent"] = int(pend.get("absent") or 0) + 1
+    if int(pend.get("absent") or 0) >= _FIRE_GIVE_UP_TRIES:
+        why = (f"given up after {tries} sends: the program answers, and {pend['absent']} times over it has had no "
+               "chat for this fire")
+        print(f"[IDLE-WATCH] Fire {pend.get('id')} (cycle #{pend.get('cycle')}) {why}.", flush=True)
+        state.pop("pending_fire", None)
+        _write_ending("ended", cycle=pend.get("cycle"), context_id=None, type=pend.get("type"),
+                      outcome="fire_failed", reason=why, fire_id=pend.get("id"), attempt=tries)
+        _write_state(state)
+        return False
+    activation = _build_activation_prompt(pend.get("type"), pend.get("budget") or config.get("max_steps_per_cycle", 20))
+    if pend.get("block"):
+        activation = _inject_action(activation, pend["block"])
+    pend["tries"] = tries + 1
+    state["pending_fire"]     = pend
+    state["cycle_active"]     = True
+    state["cycle_heartbeat"]  = now
+    state["last_cycle_start"] = now
+    _write_state(state)
+    print(f"[IDLE-WATCH] Sending {pend.get('type')} cycle #{pend.get('cycle')} again "
+          f"(same fire {pend.get('id')}, try {pend['tries']}).", flush=True)
+    return _send_fire(state, pend, activation, None)
 
 
 _A0_PORT = 80  # A0 always starts with --port=80 inside the container (run_A0.sh → self_update_manager.py)
@@ -706,9 +867,13 @@ def _clear_refusal() -> None:
         _LAST_REFUSAL = None
 
 
-def _fire_cycle_reply(activation: str) -> dict | None:
-    """The fire call's whole reply (context_id, or a refusal with its plan), or None on transport failure."""
-    data = _a0_post("/api/plugins/_exocortex/idle_cycle", {"action": "fire", "message": activation}, timeout=30)
+def _fire_cycle_reply(activation: str, fire_id: str | None = None) -> dict | None:
+    """The fire call's whole reply (context_id, or a refusal with its plan, or pending), or None on transport
+    failure. With a fire_id the handler makes at most one chat for it, however often this is sent."""
+    payload = {"action": "fire", "message": activation}
+    if fire_id:
+        payload["fire_id"] = fire_id
+    data = _a0_post("/api/plugins/_exocortex/idle_cycle", payload, timeout=30)
     return data if isinstance(data, dict) else None
 
 
